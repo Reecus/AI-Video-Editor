@@ -1,0 +1,378 @@
+# AI Video Pre-Edit System: Context & Roadmap
+
+## Goal
+
+Build, step by step, an **AI-assisted pre-editing system** that outputs a
+**DaVinci Resolve timeline** I can open and adjust.
+
+Input: raw footage plus optional extra clips, images and music, a target
+format (portrait / landscape / square), and a general prompt describing
+the edit.
+
+Output: an importable, editable timeline with:
+
+- silences removed
+- small zoom effects
+- good-looking subtitles
+- cuts synced to a music track
+- B-roll, images and music placed on their own tracks
+
+The system automates the repetitive work. I keep creative control and
+finish the edit in Resolve.
+
+## Key decisions
+
+- **Deterministic first, LLM second.** Silence removal, transcription,
+  subtitles, zooms and beat sync are handled by Python code with fixed
+  rules. The LLM is used only for creative decisions: picking moments,
+  the hook, structure, B-roll placement and style choices.
+- **Online LLM (Claude), local media processing.** Raw media never goes to
+  the cloud. The LLM only receives a compact text summary (transcript
+  segments with IDs, silence map, beat grid summary, asset list).
+- **Claude Code as the assistant during development and at runtime.**
+  Running the planning step inside Claude Code uses the subscription
+  instead of separately billed API calls. A standalone API script is
+  optional later, for unattended runs.
+- **Python** is the main language.
+- **The target is the free version of DaVinci Resolve.** Integration
+  works through **timeline file import** (FCPXML or OTIO), not the
+  scripting API. Studio-only automation is added later as one extra
+  exporter module.
+- **One internal timeline model, several exporters.** The edit plan
+  becomes an internal timeline model, and exporters turn it into
+  FCPXML/OTIO, an FFmpeg preview, SRT files, or the Studio API later.
+  Resolve quirks stay inside the exporters.
+- **Times are stored in frames**, not float seconds, so frame rates
+  don't cause drift.
+- Build in milestones. Every milestone must produce a usable result.
+
+## DaVinci Resolve free version: constraints
+
+- **No scripting.** The Python scripting API is Studio-only. Since free
+  21.1 it has been removed from the free version entirely, and even
+  before that, external processes (like this system) couldn't control
+  free Resolve.
+- **Timeline import works.** *File → Import → Timeline* accepts FCPXML,
+  EDL, AAF and OTIO in the free version. This is the main integration
+  path.
+- **H.264/H.265 playback can be slow.** On Windows, free Resolve doesn't
+  use the GPU to decode these formats. The system can generate
+  edit-friendly copies (DNxHR) or proxies with FFmpeg.
+- **No built-in auto-subtitles** (Studio-only). Whisper replaces this.
+- Output is limited to UHD 60 fps, which is enough for this use case.
+
+### What the free version can receive via timeline import
+
+| Feature                                                        | Free (file import)                                                    | Confidence             |
+|----------------------------------------------------------------|-----------------------------------------------------------------------|------------------------|
+| Cuts / silence removal on the original footage                 | Yes                                                                   | High                   |
+| Portrait or landscape timeline (custom resolution)             | Yes                                                                   | High                   |
+| Music on an audio track, cuts on beats                         | Yes                                                                   | High                   |
+| B-roll and images on upper video tracks                        | Yes                                                                   | High                   |
+| Subtitles as SRT on a subtitle track (editable text)           | Yes                                                                   | High                   |
+| Punch-in zooms (fixed scale per segment, e.g. 100% → 115%)     | Probably                                                              | Needs a test           |
+| Smooth animated zooms (keyframes)                              | Unknown                                                               | Needs a test. Fallback: rendered zoom segments |
+| Styled, animated captions                                      | Not as editable text. Use a rendered transparent caption layer on V2, plus the SRT for editing the text | Workaround |
+
+### Why a timeline file and not just exported clips
+
+Exporting finished clips to assemble by hand is kept as a **fallback
+option only**. A timeline file is better because:
+
+- it comes already assembled
+- it points to the original footage, so any cut can be extended by
+  dragging its edge
+- it keeps original quality, with no re-encoding
+- zooms, subtitles and music are already on the timeline
+
+### What Studio adds later
+
+- Creating the project, bins and timeline automatically (no manual
+  import).
+- Inserting Text+/Fusion titles, so animated captions stay editable text.
+- Queuing the render.
+
+This is one extra exporter module. Nothing earlier in the pipeline
+changes.
+
+## Conceptual architecture
+
+```text
+job.yaml (sources, assets, format, style, brief)
+   │
+   ▼
+Python CLI  (python -m vedit ...)
+   ├── probe        ffprobe: duration, resolution, FPS, audio streams
+   ├── silence      FFmpeg silencedetect / auto-editor
+   ├── transcribe   faster-whisper / WhisperX (word timestamps), cached
+   ├── beats        librosa beat detection on the music track
+   ├── digest       builds the compact text summary for the LLM
+   │
+   ▼
+Claude (via a Claude Code skill)  →  edit_plan.json (segment IDs, reasons, style choices)
+   │
+   ▼
+validate  →  user approval  →  build internal timeline model
+   │
+   ▼
+exporters
+   ├── FCPXML / OTIO   → import into free Resolve
+   ├── SRT + caption overlay (transparent video)
+   ├── FFmpeg low-res preview
+   ├── clips export (fallback)
+   └── Resolve API (later, Studio only)
+```
+
+Deterministic vs. LLM responsibilities:
+
+| Task                                    | Tool                                                        | LLM needed?                          |
+|-----------------------------------------|-------------------------------------------------------------|--------------------------------------|
+| Silence removal                         | FFmpeg `silencedetect`, or auto-editor                      | No                                   |
+| Transcription + word timings            | faster-whisper / WhisperX                                   | No                                   |
+| Subtitles (word-by-word, highlighted)   | Generated from the word timings                             | No                                   |
+| Zooms                                   | Rules: every Nth cut, stressed words, loudness peaks        | No (an LLM can optionally pick moments) |
+| Music sync                              | librosa beats, then cut points moved onto beats             | No                                   |
+| Best moments, hook, structure, B-roll   | Claude                                                      | **Yes**                              |
+
+## Job file (per-edit instructions)
+
+Each edit is described by a job file instead of a free-form prompt. This
+makes results repeatable and keeps prompts small.
+
+```yaml
+# jobs/2026-11-28_vlog.yaml
+sources: [input/raw_take1.mp4]
+assets:  { broll: [input/broll/], images: [input/logo.png], music: input/track.mp3 }
+format: portrait          # portrait | landscape | square
+target_duration: 60s      # or "keep all"
+language: es
+style:
+  pace: fast              # affects silence threshold, cut density
+  zooms: subtle           # off | subtle | punchy
+  captions: word-highlight
+  music_sync: cuts-on-beat
+brief: >
+  Short for Instagram about X. Strong hook in the first 3 s, cut tangents,
+  end with the call to action.
+```
+
+Fixed rules in the planning prompt:
+
+- Use only the given segment IDs.
+- Never invent timestamps.
+- Give a reason for every cut.
+- Respect the target duration.
+- Output JSON that matches the schema exactly.
+- Mark low-confidence decisions for my review.
+
+Example edit plan (the LLM refers to segment IDs, and Python turns them
+into exact frames):
+
+```json
+{
+  "project": "vlog_2026-11-28",
+  "target_format": "portrait_1080x1920",
+  "segments": [
+    {"id": "S012", "order": 1, "reason": "hook", "zoom": "punch_in"},
+    {"id": "S003", "order": 2, "reason": "context"}
+  ],
+  "broll": [{"asset": "input/broll/city.mp4", "over": "S003"}],
+  "low_confidence": ["S003"]
+}
+```
+
+## Roadmap (free Resolve)
+
+Every milestone produces a result that can be imported into free Resolve.
+
+### 0. Setup + Resolve import test (1 day)
+
+- Create the folder layout, `CLAUDE.md`, and `.claude/settings.json`:
+  - a hook that blocks writes under `input/`
+  - command permissions limited to the project's tools
+- Install and check Python, FFmpeg and Git.
+- Prepare 3–5 short test clips (1–3 min).
+- Write hand-made **FCPXML and OTIO** test files containing:
+  - 3 cuts
+  - one fixed punch-in
+  - one keyframed zoom
+  - a music track
+  - an image on V2
+  - an SRT file
+  - a transparent overlay clip
+- Import them into my Resolve version and record what survives in
+  `docs/resolve_notes.md`.
+
+**Done when:** we know which format to use (FCPXML or OTIO) and which
+zoom and caption methods work.
+
+### 1. Probe + silence removal → timeline file (2–3 days)
+
+- `python -m vedit probe input/`: duration, resolution, FPS, format,
+  size, audio streams. Never modifies media.
+- `python -m vedit silence <job>`: detects silences, builds the timeline
+  model and exports FCPXML/OTIO.
+- Settings: threshold, minimum silence length, padding (to keep
+  dramatic pauses).
+
+**Done when:** a raw take imports into free Resolve with silences cut,
+pointing to the original footage. Uses no AI credits.
+
+### 2. Edit-friendly copies (1 day, optional)
+
+- Optional automatic DNxHR copies or proxies with FFmpeg, so free
+  Resolve plays smoothly.
+- The timeline can link to the original footage or to the copies.
+
+### 3. Transcription + subtitles (2–4 days)
+
+- Local Whisper transcription with word timestamps, saved as JSON and
+  SRT.
+- Cached by file hash, so nothing is transcribed twice.
+- Subtitles are re-timed to match the cut timeline.
+- Output:
+  - an SRT on the subtitle track (editable text)
+  - a rendered transparent caption-style layer on V2 (word highlight,
+    from presets)
+
+**Done when:** subtitles are in sync after cuts, in both forms.
+
+### 4. Zooms (2–3 days)
+
+- Rule-based zoom placement: every Nth cut, stressed words, loudness
+  peaks.
+- Presets: `subtle`, `punchy`.
+- Uses whichever method passed the milestone 0 test: fixed-scale
+  punch-ins, keyframes, or rendered zoom segments.
+
+### 5. Music: beats + sync (2–4 days)
+
+- Beat detection with librosa.
+- Cut points moved onto the nearest beat (within a tolerance), music
+  placed on A2.
+- Optional automatic music volume reduction under speech
+  (ducking hints).
+
+### 6. LLM planning (3–5 days)
+
+- The `digest` command builds the compact summary: transcript segments
+  with IDs, silence map, beats, asset list.
+- A Claude Code skill turns `job.yaml` + summary into `edit_plan.json`.
+- A strict validator (pydantic) checks segment IDs, source limits,
+  paths and target duration.
+- Plan revisions are requested as diffs, not full rewrites.
+
+**Done when:** the plan is useful for the story, valid and auditable.
+
+### 7. One-command run + preview (2–4 days)
+
+- `/preedit jobs/<job>.yaml` skill: probe → silence → transcribe →
+  digest → plan → validate → **user approval** → build → export.
+- Low-res FFmpeg preview (`output/<job>/preview.mp4`) to check the
+  result before opening Resolve.
+- Report (`edit_report.md`) with decisions, assets and settings, so the
+  run can be reproduced.
+
+**Done when:** one job file produces an importable timeline, subtitles,
+preview and report, with my review step in the middle.
+
+### 8. Studio exporter (later, once Studio is purchased)
+
+- Resolve API: create the project and timeline, import media into bins,
+  insert Text+ titles for editable animated captions, queue renders.
+- Never overwrites existing projects.
+
+### 9. Presets and creative extras (ongoing)
+
+- Dynamic subtitles, highlighted words, emphasis zooms, SFX, titles,
+  graphics, approved music.
+- Scene and camera detection, multimodal frame analysis.
+- Reusable preset library (`assets/effects`, `assets/sound_effects`,
+  `assets/subtitles`, `assets/graphics`). The system picks from presets
+  instead of inventing each effect.
+- MCP server only if the tools need to be used from outside Claude Code.
+
+## Folder layout
+
+```text
+AI-Video-Editor/
+├── input/          # original media; read-only, never modified
+├── jobs/           # job.yaml files
+├── cache/          # probe/transcript/beat results keyed by file hash
+├── transcripts/
+├── edit_plans/
+├── output/         # timelines, SRT, overlays, previews, reports (per job)
+├── assets/         # presets, effects, music, graphics
+├── src/vedit/      # Python package (CLI + modules + exporters)
+├── tests/
+├── docs/           # architecture, plan schema, resolve_notes
+├── .claude/        # settings.json (hooks, permissions), skills/
+└── CLAUDE.md
+```
+
+## Keeping Claude credit use low
+
+1. Python does the heavy work. Claude never reads raw media, full ffprobe
+   output or full Whisper JSON.
+2. Compact summary in, plan out. Claude refers to segment IDs (e.g.
+   `S012 [00:41.2–00:47.9] "text…"`), and Python turns them into exact
+   frames.
+3. One planning call per video. Re-plan only when asked, as a diff.
+4. Run planning inside Claude Code (subscription). If an API script is
+   added later, use Sonnet or Haiku and prompt caching for the fixed
+   rules and schema.
+5. Short `CLAUDE.md`, details in `docs/`. Skills (loaded only when used)
+   instead of an always-on MCP server.
+6. Cache every stage so re-runs don't repeat work.
+7. During development, use Claude to write the Python, not to run the
+   pipeline repeatedly in chat.
+
+## Safety rules (for CLAUDE.md)
+
+1. Never modify originals in `input/`. Enforced by a hook, not only
+   written down.
+2. Write only to `output/`, `cache/`, `transcripts/`, `edit_plans/`.
+3. Never delete or overwrite without confirmation. Use version suffixes.
+4. Never overwrite Resolve projects (Studio milestone).
+5. Always produce a reviewable plan before building.
+6. Validate timestamps, paths and parameters.
+7. Keep tools modular and reusable.
+8. Document functions and decisions.
+9. Add tests for media operations, using the short test clips.
+10. Ask for approval before destructive actions, heavy renders or
+    project changes.
+11. Limit the agent's commands and permissions.
+12. Keep logs and outputs for reproducibility.
+
+## Tools and references
+
+- Claude Code: https://code.claude.com/docs/en/overview
+- Python: https://www.python.org/
+- FFmpeg: https://ffmpeg.org/
+- faster-whisper: https://github.com/SYSTRAN/faster-whisper
+- whisper.cpp: https://github.com/ggml-org/whisper.cpp
+- auto-editor: https://github.com/WyattBlue/auto-editor
+- librosa: https://librosa.org/
+- OpenTimelineIO: https://opentimeline.io/
+- DaVinci Resolve: https://www.blackmagicdesign.com/products/davinciresolve
+- MakeMyClip Editor (worth evaluating): https://github.com/MakeMyClip/editor
+- davinci-resolve-mcp-free (FCPXML-based approach for free Resolve):
+  https://github.com/emircbngl/davinci-resolve-mcp-free
+- MCP: https://modelcontextprotocol.io/
+- Ollama / LM Studio (possible future local LLM): https://ollama.com/ ·
+  https://lmstudio.ai/
+
+## Open questions
+
+- Exact DaVinci Resolve version (*Help → About*), for the import test.
+- CPU, GPU/VRAM, RAM: decide Whisper model size and speed.
+- Claude plan: Pro/Max subscription or API key.
+- Typical footage (talking-head, vlog, gameplay, interviews) and
+  languages (Spanish only?).
+
+## Minimum viable product
+
+One recording + job file → probe → silence removal → transcription → LLM
+picks segments → validated plan → timeline file (FCPXML/OTIO) + SRT +
+caption layer + preview → import into **free** DaVinci Resolve →
+I review and finish the edit.
