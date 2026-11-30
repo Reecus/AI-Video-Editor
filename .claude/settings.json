@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Bash(python -m vedit *)",
+      "Bash(python scripts/*)",
+      "Bash(python -m pytest *)",
+      "Bash(pytest *)",
+      "Bash(ffprobe *)",
+      "Bash(ffmpeg *)",
+      "Bash(git status *)",
+      "Bash(git diff *)",
+      "Bash(git log *)",
+      "Bash(git show *)",
+      "PowerShell(python -m vedit *)",
+      "PowerShell(python scripts/*)",
+      "PowerShell(python -m pytest *)",
+      "PowerShell(ffprobe *)",
+      "PowerShell(ffmpeg *)",
+      "PowerShell(git status *)",
+      "PowerShell(git diff *)",
+      "PowerShell(git log *)",
+      "Edit(output/**)",
+      "Edit(cache/**)",
+      "Edit(transcripts/**)",
+      "Edit(edit_plans/**)"
+    ],
+    "ask": [
+      "Bash(git push *)",
+      "Bash(git reset *)",
+      "Bash(pip install *)",
+      "Bash(python -m pip *)",
+      "PowerShell(git push *)",
+      "PowerShell(pip install *)",
+      "PowerShell(python -m pip *)"
+    ],
+    "deny": [
+      "Edit(input/**)",
+      "Bash(rm -rf *)",
+      "Bash(git push --force *)",
+      "Bash(git clean *)",
+      "PowerShell(git push --force *)",
+      "PowerShell(git clean *)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "shell": "bash",
+            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/protect_input.py\"",
+            "timeout": 10,
+            "onFailure": "block"
+          }
+        ]
+      }
+    ]
+  }
+}

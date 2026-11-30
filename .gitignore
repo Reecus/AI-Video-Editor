@@ -1,0 +1,23 @@
+# Original media and generated data: never committed
+input/*
+output/*
+!output/.gitkeep
+cache/*
+!cache/.gitkeep
+transcripts/*
+!transcripts/.gitkeep
+tests/media/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+
+# Claude Code personal overrides
+.claude/settings.local.json
+
+# Resolve / OS
+*.drp
+Thumbs.db
+desktop.ini
