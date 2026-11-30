@@ -1,0 +1,43 @@
+# Example job file. Copy to jobs/<date>_<name>.yaml and edit.
+#
+# Media can live anywhere (other drives, camera cards, network shares).
+# Each entry is a file, a folder (its media files, natural order: take2 before
+# take10, not recursive) or a glob pattern ("**" recurses).
+# Relative paths resolve against media_root if set, else the project root.
+# Windows paths can use / or \ ; quote them if they contain ": " or "#".
+
+name: 2026-11-28_vlog                 # output folder name (default: this file's name)
+media_root: D:/Footage/2026-11-28     # optional base for the relative paths below
+
+sources:                              # main footage, edited in this order
+  - raw/                              # -> D:/Footage/2026-11-28/raw/*.mp4|mov|...
+  # - D:/Other/extra_take.mp4
+
+assets:                               # collected and checked now; placed on the timeline in later milestones
+  broll:  [broll/]
+  images: [D:/Brand/logo.png]
+  music:  D:/Music/track.mp3          # a single path is fine too
+  sfx:    ["D:/SFX/whoosh/*.wav"]
+
+format: portrait                      # portrait 1080x1920 | landscape 1920x1080 | square 1080x1080
+# resolution: [2160, 3840]            # optional: override the format's size
+# fps: 29.97                          # optional: default = first source's frame rate
+target_duration: 60s
+language: es
+
+style:
+  pace: normal                        # relaxed | normal | fast  (silence preset)
+  zooms: subtle
+  captions: word-highlight
+  music_sync: cuts-on-beat
+
+silence:                              # optional overrides of the pace preset
+  # threshold_db: -35                 # below this level counts as silence (dBFS)
+  # min_silence: 0.5                  # shortest silence that is cut (s)
+  # padding: 0.15                     # audio kept on each side of speech (s)
+  # min_clip: 0.3                     # drop kept pieces shorter than this (s)
+  # audio_stream: 0                   # which audio stream to analyse (lav mic on track 2? use 1)
+
+brief: >
+  Short for Instagram about X. Strong hook in the first 3 s, cut tangents,
+  end with the call to action.

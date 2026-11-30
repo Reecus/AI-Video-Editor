@@ -5,9 +5,11 @@
 Build, step by step, an **AI-assisted pre-editing system** that outputs a
 **DaVinci Resolve timeline** I can open and adjust.
 
-Input: raw footage plus optional extra clips, images and music, a target
-format (portrait / landscape / square), and a general prompt describing
-the edit.
+Input: raw footage plus optional extra clips, images, music and sound
+effects, a target format (portrait / landscape / square), and a general
+prompt describing the edit. Media is given as **paths to files or
+folders anywhere on disk** (other drives, camera cards, shares); it does
+not have to be copied into the project.
 
 Output: an importable, editable timeline with:
 
@@ -137,12 +139,25 @@ Deterministic vs. LLM responsibilities:
 ## Job file (per-edit instructions)
 
 Each edit is described by a job file instead of a free-form prompt. This
-makes results repeatable and keeps prompts small.
+makes results repeatable and keeps prompts small. Full template:
+`jobs/_example.yaml`.
+
+Every media entry (sources and each asset group) is a **file, a folder or
+a glob pattern**, anywhere on disk. Folders contribute their media files in
+natural order (take2 before take10), not recursively; `**` in a pattern
+recurses. Relative paths resolve against `media_root` when set, otherwise
+against the project root. The same paths can also be passed straight to
+the CLI without a job file.
 
 ```yaml
 # jobs/2026-11-28_vlog.yaml
-sources: [input/raw_take1.mp4]
-assets:  { broll: [input/broll/], images: [input/logo.png], music: input/track.mp3 }
+media_root: D:/Footage/2026-11-28   # optional base for relative paths
+sources: [raw/]                     # folder: all its clips, in order
+assets:
+  broll:  [broll/]
+  images: [D:/Brand/logo.png]
+  music:  D:/Music/track.mp3
+  sfx:    ["D:/SFX/whoosh/*.wav"]
 format: portrait          # portrait | landscape | square
 target_duration: 60s      # or "keep all"
 language: es
@@ -208,15 +223,25 @@ zoom and caption methods work.
 
 ### 1. Probe + silence removal → timeline file (2–3 days)
 
-- `python -m vedit probe input/`: duration, resolution, FPS, format,
-  size, audio streams. Never modifies media.
-- `python -m vedit silence <job>`: detects silences, builds the timeline
-  model and exports FCPXML/OTIO.
+- `python -m vedit probe <paths|job>`: duration, resolution, FPS, format,
+  size, audio streams, rotation, timecode, VFR warning. Never modifies
+  media. Cached by content hash.
+- `python -m vedit silence <job|paths>`: detects silences (FFmpeg
+  `silencedetect`), builds the timeline model and exports FCPXML 1.10 to
+  `output/<name>/<name>_silence_vNNN.fcpxml`, plus a JSON report with the
+  settings and cut list. `--dry-run` only reports.
 - Settings: threshold, minimum silence length, padding (to keep
-  dramatic pauses).
+  dramatic pauses), minimum clip length, audio stream. Presets by
+  `style.pace` (relaxed / normal / fast), overridable in the job or CLI.
+- Media paths outside the project are supported for sources and all
+  asset groups, and are protected as read-only originals
+  (`cache/media_roots.txt` + hook).
 
 **Done when:** a raw take imports into free Resolve with silences cut,
 pointing to the original footage. Uses no AI credits.
+
+**Status (2026-11-30):** implemented and tested with the synthetic clips.
+Resolve import check pending: docs/resolve_notes.md §9.
 
 ### 2. Edit-friendly copies (1 day, optional)
 
@@ -296,7 +321,7 @@ preview and report, with my review step in the middle.
 
 ```text
 AI-Video-Editor/
-├── input/          # original media; read-only, never modified
+├── input/          # optional local originals; read-only (most footage lives elsewhere)
 ├── jobs/           # job.yaml files
 ├── cache/          # probe/transcript/beat results keyed by file hash
 ├── transcripts/
@@ -329,8 +354,9 @@ AI-Video-Editor/
 
 ## Safety rules (for CLAUDE.md)
 
-1. Never modify originals in `input/`. Enforced by a hook, not only
-   written down.
+1. Never modify originals, in `input/` or wherever a job points.
+   Enforced by a hook (`input/` + `cache/media_roots.txt`) and by vedit's
+   own write guard, not only written down.
 2. Write only to `output/`, `cache/`, `transcripts/`, `edit_plans/`.
 3. Never delete or overwrite without confirmation. Use version suffixes.
 4. Never overwrite Resolve projects (Studio milestone).

@@ -21,3 +21,4 @@ __pycache__/
 *.drp
 Thumbs.db
 desktop.ini
+*.egg-info/

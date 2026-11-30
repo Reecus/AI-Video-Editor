@@ -6,8 +6,12 @@ Full plan: [docs/AI_video_preedit_roadmap.md](docs/AI_video_preedit_roadmap.md).
 Resolve import findings: [docs/resolve_notes.md](docs/resolve_notes.md).
 
 ## Layout
-- `input/`: original media, **read-only** (enforced by `.claude/hooks/protect_input.py`)
-- `jobs/`: job.yaml files · `edit_plans/`: LLM edit plans (JSON)
+- Original media usually lives **outside the project** (any drive/folder). Job files and
+  the CLI take files, folders or glob patterns. Every media path vedit uses is recorded in
+  `cache/media_roots.txt` and becomes **read-only**, like `input/`
+  (enforced by `.claude/hooks/protect_input.py` and by `vedit.project.check_writable`).
+- `input/`: optional local originals, **read-only**
+- `jobs/`: job.yaml files (template: `jobs/_example.yaml`) · `edit_plans/`: LLM edit plans (JSON)
 - `output/`, `cache/`, `transcripts/`: generated, git-ignored
 - `src/vedit/`: Python package (`python -m vedit ...`) · `scripts/`: one-off tools
 - `tests/`: pytest; `tests/media/` holds synthetic clips from `scripts/make_test_media.py`
@@ -21,7 +25,8 @@ Resolve import findings: [docs/resolve_notes.md](docs/resolve_notes.md).
   OTIO is not used for the timeline. Details: docs/resolve_notes.md §8.
 
 ## Rules
-1. Never modify, move or delete anything in `input/`.
+1. Never modify, move or delete original media: `input/` or any path in `cache/media_roots.txt`
+   (or any source/asset path a job points to).
 2. Write only to `output/`, `cache/`, `transcripts/`, `edit_plans/` (and code/docs/tests).
 3. Never delete or overwrite outputs without confirmation; use version suffixes.
 4. Deterministic work (silence, transcription, zooms, beats) is Python. LLM only for creative choices.
@@ -31,6 +36,10 @@ Resolve import findings: [docs/resolve_notes.md](docs/resolve_notes.md).
 8. Ask before heavy renders, destructive actions or project changes.
 
 ## Commands
+- `python -m pip install -e .`: install the `vedit` package (once)
+- `python -m vedit probe <paths...|job.yaml>`: media properties (read-only)
+- `python -m vedit silence <job.yaml|paths...> [--format portrait] [--dry-run]`:
+  silence cut -> `output/<name>/<name>_silence_vNNN.fcpxml` + `.json` report
 - `python scripts/make_test_media.py`: create synthetic test clips
 - `python scripts/make_resolve_tests.py`: write milestone-0 FCPXML/OTIO/SRT to `output/resolve_tests/`
 - `python -m pytest`: run tests

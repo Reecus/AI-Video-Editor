@@ -157,6 +157,36 @@ The resolution has to be typed in by hand. Because *Use sizing information* is g
     take that start into account.
   - The import should use *Use sizing information* on and *Use color information* off.
 
+## 9. Milestone 1: silence-cut timeline (to check)
+
+Generate, then import with the same dialog settings as §3b:
+
+```powershell
+python -m vedit silence tests/media/clip_A_portrait.mp4 tests/media/clip_B_landscape.mp4 --format portrait --name m1_silence_test
+# -> output/m1_silence_test/m1_silence_test_silence_v001.fcpxml
+```
+
+Expected: 1080×1920 @ 30 fps, 76.5 s (2295 frames), 18 clips on V1
+(10 from CLIP A, 8 from CLIP B), audio on A1. The tone is on 4 s / off 2 s,
+so every cut should land about 0.15 s after a tone ends and the next clip
+should start about 0.15 s before the next tone. No beeps cut off.
+
+| # | Check                                                                 | Result | Notes |
+|---|-----------------------------------------------------------------------|--------|-------|
+| 1 | Imports; 1080×1920 @ 30 fps; media online                             |        |       |
+| 2 | 18 clips; clip 2 starts at CLIP A frame 175, clip 3 at 355            |        |       |
+| 3 | No silence gaps longer than ~0.3 s; no tone cut off                   |        |       |
+| 4 | Clip edges can be extended (handles from the original file)           |        |       |
+| 5 | Real footage, path **outside the project with spaces/accents** (e.g. `D:/Mis Vídeos/...`): media online |  |  |
+| 6 | Real camera/phone file **with embedded timecode** (e.g. iPhone MOV): cuts land on the right frames |  |  |
+| 7 | Phone **portrait** footage (rotation metadata): shows upright, fills the frame |  |  |
+| 8 | 29.97 fps footage: no drift at the end of a long take                 |        |       |
+
+Rows 5–8 cover what synthetic media can't: vedit writes the asset `start`
+as the file's start timecode (FCPXML convention), file URLs are
+percent-encoded, and formats use the display size after rotation. If row
+6 fails, the fix goes in `exporters/fcpxml.py` only.
+
 ## Environment notes
 
 - FFmpeg 9.1 installed with `winget install Gyan.FFmpeg`. Open a new terminal
