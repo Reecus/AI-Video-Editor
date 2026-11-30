@@ -240,8 +240,10 @@ zoom and caption methods work.
 **Done when:** a raw take imports into free Resolve with silences cut,
 pointing to the original footage. Uses no AI credits.
 
-**Status (2026-11-30):** implemented and tested with the synthetic clips.
-Resolve import check pending: docs/resolve_notes.md §9.
+**Status: done (2026-11-30).** Verified in Resolve with real DJI footage
+(4K HEVC, 29.97 drop-frame timecode, path outside the project).
+Not yet tested: phone portrait footage (rotation) and long takes.
+Details: docs/resolve_notes.md §9.
 
 ### 2. Edit-friendly copies (1 day, optional)
 
@@ -249,7 +251,37 @@ Resolve import check pending: docs/resolve_notes.md §9.
   Resolve plays smoothly.
 - The timeline can link to the original footage or to the copies.
 
-### 3. Transcription + subtitles (2–4 days)
+**Status: done (2026-11-30).** Verified in Resolve with the dia93 proxies.
+`python -m vedit copies <job|paths> --profile proxy|edit`:
+- `proxy`: DNxHR LB 8-bit, short side ≤ 1080. Attach in Resolve with
+  Media Pool → *Proxy Media → Relink Proxy Media…* (standard workflow);
+  renders still use the originals.
+- `edit`: full resolution, DNxHR SQ (8-bit sources) or HQX (10-bit).
+- Copies keep the original file name and start timecode, are constant
+  frame rate (fixes phone VFR), keep all audio as PCM, and are verified
+  (frames, fps, timecode) before being kept. Stored in
+  `cache/edit_copies/<profile>/`, reused across jobs.
+- Shows a size estimate and free space, and asks before encoding.
+- `vedit silence --link copies` (or `edit_copies.link` in the job) makes
+  the timeline point at the copies; it never renders them itself.
+Details: docs/resolve_notes.md §10.
+
+### 3. Transcription + subtitles (2–4 days) ← next
+
+Starting point (2026-11-30):
+- Hardware: Ryzen 7 5700X (16 threads), 32 GB RAM, **RTX 5060 8 GB**
+  (Blackwell, driver 610.62). Enough for faster-whisper `large-v3` /
+  `large-v3-turbo` on the GPU (int8_float16).
+- Risks to check first: faster-whisper/CTranslate2 wheels for **Python
+  3.14** and CUDA support for Blackwell (RTX 50xx). Fallbacks: a Python
+  3.12/3.13 venv for the transcriber, CPU int8, or whisper.cpp.
+- Main language: Spanish (dia93 is Spanish speech, good first test).
+- What already exists to build on: the silence step's keep ranges (JSON
+  report) map source frames to timeline frames; the FCPXML exporter
+  supports upper tracks (V2 caption layer) and the 01:00:00:00 timeline
+  start quirk is documented (§8 of resolve_notes) for SRT timing.
+- Transcribe the **original audio** (cached by file hash), then re-time
+  words through the keep ranges, so a re-cut never needs a re-transcribe.
 
 - Local Whisper transcription with word timestamps, saved as JSON and
   SRT.
@@ -390,11 +422,14 @@ AI-Video-Editor/
 
 ## Open questions
 
-- Exact DaVinci Resolve version (*Help → About*), for the import test.
-- CPU, GPU/VRAM, RAM: decide Whisper model size and speed.
+- ~~Exact DaVinci Resolve version~~: 21.1 free.
+- ~~CPU, GPU/VRAM, RAM~~: Ryzen 7 5700X, 32 GB, RTX 5060 8 GB (see milestone 3).
 - Claude plan: Pro/Max subscription or API key.
 - Typical footage (talking-head, vlog, gameplay, interviews) and
-  languages (Spanish only?).
+  languages (Spanish only?). Known so far: DJI 4K talking/exercise clips
+  in Spanish.
+- Backlog from milestone 1: tiny clips left by breaths/clicks between two
+  pauses (merge near silences); untested phone rotation and long takes.
 
 ## Minimum viable product
 

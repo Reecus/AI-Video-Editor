@@ -1,6 +1,7 @@
 """Command line: python -m vedit <command> ...
 
   probe   PATH... | JOB.yaml       show media properties (never modifies media)
+  copies  JOB.yaml | PATH...       DNxHR edit copies / proxies -> cache/edit_copies/
   silence JOB.yaml | PATH...       cut silences -> FCPXML timeline in output/<name>/
 
 PATH can be a file, a folder (its media files, natural order) or a glob
@@ -16,7 +17,7 @@ import time
 from dataclasses import asdict
 from pathlib import Path
 
-from vedit import __version__, media, project
+from vedit import __version__, copies, media, project
 from vedit import job as jobmod
 from vedit import silence as sil
 from vedit.exporters import fcpxml
@@ -113,6 +114,10 @@ def _job_from_args(args: argparse.Namespace) -> tuple[jobmod.Job, Path | None]:
         job.fps = args.fps
     if args.pace:
         job.style.pace = args.pace
+    if getattr(args, "link", None):
+        job.edit_copies.link = args.link
+    if getattr(args, "profile", None):
+        job.edit_copies.profile = args.profile
     for key in ("threshold_db", "min_silence", "padding", "min_clip", "audio_stream"):
         if (v := getattr(args, key)) is not None:
             setattr(job.silence, key, v)
@@ -135,9 +140,10 @@ def cmd_silence(args: argparse.Namespace) -> int:
     print(f"silence: below {params.threshold_db:g} dB for {params.min_silence:g}s+, "
           f"padding {params.padding:g}s, min clip {params.min_clip:g}s (pace {job.style.pace})")
 
+    linked = _linked_media(infos, job.edit_copies)
     pieces, report_sources = [], []
     total_in = total_out = 0.0
-    for m in infos:
+    for m, link in zip(infos, linked):
         for w in m.warnings():
             print(f"  ! {m.name}: {w}")
         if m.frame_rate != fps:
@@ -147,14 +153,14 @@ def cmd_silence(args: argparse.Namespace) -> int:
         if not m.audio:
             print(f"  ! {m.name}: no audio, kept whole")
         keeps = sil.keep_ranges(silences, m.frames, m.frame_rate, params)
-        pieces.append((m, keeps))
+        pieces.append((link, keeps))
         kept = sum(b - a for a, b in keeps) / float(m.frame_rate)
         total_in += m.duration
         total_out += kept
         removed = 100 * (1 - kept / m.duration) if m.duration else 0
         print(f"    {fmt_hms(m.duration)} -> {fmt_hms(kept)}  ({removed:.0f}% removed, {len(keeps)} pieces)")
         report_sources.append({
-            "path": m.path, "hash": m.hash, "fps": m.fps, "frames": m.frames,
+            "path": m.path, "hash": m.hash, "fps": m.fps, "frames": m.frames, "linked": link.path,
             "silences_s": [[round(a, 3), round(b, 3)] for a, b in silences],
             "keep_frames": keeps,
         })
@@ -187,6 +193,84 @@ def cmd_silence(args: argparse.Namespace) -> int:
     return 0
 
 
+def _linked_media(infos: list[MediaInfo], ec) -> list[MediaInfo]:
+    """The media the timeline points at: the originals, or their verified edit copies."""
+    if ec.link == "original":
+        return infos
+    found, missing = [], []
+    for m in infos:
+        c = copies.find_copy(m, ec.profile)
+        if c is None:
+            missing.append(m.name)
+        else:
+            found.append(probe(c))
+    if missing:
+        raise ValueError(
+            f"no '{ec.profile}' edit copies for: {', '.join(missing)}. "
+            f"Make them first: python -m vedit copies <same job/paths> --profile {ec.profile}"
+        )
+    print(f"timeline links '{ec.profile}' copies in {copies.copies_dir(ec.profile)}")
+    return found
+
+
+def _confirm(question: str) -> bool:
+    if not sys.stdin or not sys.stdin.isatty():
+        return False
+    return input(f"{question} [y/N] ").strip().lower() in {"y", "yes", "s", "si", "sí"}
+
+
+def cmd_copies(args: argparse.Namespace) -> int:
+    if _is_job(args.paths):
+        job_path = Path(args.paths[0])
+        rj = jobmod.resolve(jobmod.load_job(job_path), job_path)
+        files = rj.sources + (rj.assets.get("broll", []) if not args.sources_only else [])
+        profile = args.profile or rj.job.edit_copies.profile
+    else:
+        files, roots = media.collect(args.paths, "video", Path.cwd())
+        project.register_media_roots(roots)
+        profile = args.profile or "proxy"
+
+    plans = [copies.plan(probe(f), profile) for f in files]
+    todo = [p for p in plans if not p.exists]
+    print(f"edit copies, profile '{profile}' -> {copies.copies_dir(profile)}")
+    for p in plans:
+        status = "exists" if p.exists else f"~{_size(p.est_bytes)}"
+        print(f"  {p.source.name:<40} {copies.describe(p)}  {status}")
+        if p.source.vfr:
+            print("      ! variable frame rate source: the copy will be constant frame rate")
+    if not todo:
+        print("all copies exist, nothing to do")
+        return 0
+
+    need = sum(p.est_bytes for p in todo)
+    free = copies.free_bytes(copies.copies_dir(profile))
+    print(f"to encode: {len(todo)} file(s), ~{_size(need)} (estimate); free on disk: {_size(free)}")
+    if need * 1.2 > free:
+        print("error: not enough free disk space (estimate + 20% margin)", file=sys.stderr)
+        return 1
+    if args.dry_run:
+        print("dry run: nothing encoded")
+        return 0
+    if not args.yes and not _confirm("Encode now?"):
+        print("not encoded (confirm interactively, or pass --yes)")
+        return 1
+
+    for i, p in enumerate(todo, 1):
+        label = f"[{i}/{len(todo)}] {p.source.name}"
+        started = time.time()
+
+        def progress(x, label=label):
+            print(f"\r  {label}  {x * 100:5.1f}%", end="", flush=True)
+
+        info = copies.make_copy(p, on_progress=progress)
+        took = time.time() - started
+        print(f"\r  {label}  done in {took:.0f}s ({p.source.duration / max(took, 0.01):.1f}x realtime), "
+              f"{_size(info.size)}  -> {Path(info.path).name}")
+    print("\nResolve: keep the originals on the timeline and attach these proxies (Media Pool > Proxy Media > Relink Proxy Media) from this folder,")
+    print("or export a timeline that points at the copies: vedit silence ... --link copies")
+    return 0
+
+
 # ---------------------------------------------------------------- main
 
 
@@ -202,6 +286,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-cache", action="store_true")
     p.set_defaults(func=cmd_probe)
 
+    c = sub.add_parser("copies", help="DNxHR edit copies / proxies for smooth playback")
+    c.add_argument("paths", nargs="+", help="one job .yaml (sources + b-roll), or video files/folders/patterns")
+    c.add_argument("--profile", choices=copies.PROFILES, help="proxy (small, default) or edit (full quality)")
+    c.add_argument("--sources-only", action="store_true", help="with a job: skip b-roll")
+    c.add_argument("--yes", action="store_true", help="encode without asking")
+    c.add_argument("--dry-run", action="store_true", help="show the plan and size estimate only")
+    c.set_defaults(func=cmd_copies)
+
     s = sub.add_parser("silence", help="cut silences -> FCPXML timeline")
     s.add_argument("paths", nargs="+", help="one job .yaml, or source video files/folders/patterns")
     s.add_argument("--format", choices=sorted(jobmod.FORMATS), help="timeline format (default: job's, or landscape)")
@@ -213,6 +305,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--padding", type=float, help="audio kept around speech (s)")
     s.add_argument("--min-clip", type=float, help="drop kept pieces shorter than this (s)")
     s.add_argument("--audio-stream", type=int, help="audio stream to analyse (0 = first)")
+    s.add_argument("--link", choices=["original", "copies"], help="timeline points at originals (default) or edit copies")
+    s.add_argument("--profile", choices=copies.PROFILES, help="which edit copies to link (default: job's, or proxy)")
     s.add_argument("--dry-run", action="store_true", help="analyse and report, write nothing")
     s.add_argument("--no-cache", action="store_true")
     s.set_defaults(func=cmd_silence)

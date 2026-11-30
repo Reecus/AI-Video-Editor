@@ -157,7 +157,7 @@ The resolution has to be typed in by hand. Because *Use sizing information* is g
     take that start into account.
   - The import should use *Use sizing information* on and *Use color information* off.
 
-## 9. Milestone 1: silence-cut timeline (to check)
+## 9. Milestone 1: silence-cut timeline
 
 Generate, then import with the same dialog settings as §3b:
 
@@ -171,21 +171,61 @@ Expected: 1080×1920 @ 30 fps, 76.5 s (2295 frames), 18 clips on V1
 so every cut should land about 0.15 s after a tone ends and the next clip
 should start about 0.15 s before the next tone. No beeps cut off.
 
+> **Tested 2026-11-30 with real footage** (`output/dia93/dia93_silence_v001.fcpxml`):
+> two DJI clips, 4K 10-bit HEVC, 29.97 fps, drop-frame timecode
+> (05:26:59;16), in `E:/Proyectos/Ejercicio/Dias 91 a 120/Dia 93` (path
+> outside the project, with spaces). User result: imports and looks right
+> ("looks great"). The rows were not checked one by one; rows 1–6 are
+> covered by that overall result. The synthetic `m1_silence_test` timeline
+> was not imported. **Milestone 1 closed 2026-11-30.**
+
 | # | Check                                                                 | Result | Notes |
 |---|-----------------------------------------------------------------------|--------|-------|
-| 1 | Imports; 1080×1920 @ 30 fps; media online                             |        |       |
-| 2 | 18 clips; clip 2 starts at CLIP A frame 175, clip 3 at 355            |        |       |
-| 3 | No silence gaps longer than ~0.3 s; no tone cut off                   |        |       |
-| 4 | Clip edges can be extended (handles from the original file)           |        |       |
-| 5 | Real footage, path **outside the project with spaces/accents** (e.g. `D:/Mis Vídeos/...`): media online |  |  |
-| 6 | Real camera/phone file **with embedded timecode** (e.g. iPhone MOV): cuts land on the right frames |  |  |
-| 7 | Phone **portrait** footage (rotation metadata): shows upright, fills the frame |  |  |
-| 8 | 29.97 fps footage: no drift at the end of a long take                 |        |       |
+| 1 | Imports; correct resolution and fps; media online                     | ✅ (overall) | dia93, 1920×1080 @ 29.97 |
+| 2 | Cuts start on the right source frames                                 | ✅ (overall) |       |
+| 3 | No long silences left; no speech cut off                              | ✅ (overall) |       |
+| 4 | Clip edges can be extended (handles from the original file)           | ✅ (overall) |       |
+| 5 | Path **outside the project with spaces**: media online                | ✅     | `Dias 91 a 120/Dia 93`; accents not tested |
+| 6 | Camera file **with embedded timecode**: cuts land on the right frames | ✅     | DJI, 29.97 drop-frame TC |
+| 7 | Phone **portrait** footage (rotation metadata): shows upright, fills the frame | not tested | needs a phone clip |
+| 8 | 29.97 fps footage: no drift at the end of a **long** take             | not tested | dia93 takes are < 1 min |
 
-Rows 5–8 cover what synthetic media can't: vedit writes the asset `start`
-as the file's start timecode (FCPXML convention), file URLs are
-percent-encoded, and formats use the display size after rotation. If row
-6 fails, the fix goes in `exporters/fcpxml.py` only.
+How the exporter handles real footage (confirmed by rows 5–6): the asset
+`start` is the file's start timecode (FCPXML convention; drop-frame TC is
+converted to a frame count), file URLs are percent-encoded, and formats use
+the display size after rotation. Any fix for rows 7–8 goes in
+`exporters/fcpxml.py` only.
+
+Known gap, not a Resolve issue: a short noise between two pauses (breath,
+click) can survive as a tiny clip (dia93: 0.43 s at 2.0 s in clip 0056).
+Possible fix later: merge silences separated by less than ~0.2 s of sound,
+or raise `min_clip`.
+
+## 10. Milestone 2: edit copies
+
+```powershell
+python -m vedit copies "<footage folder>" --profile proxy        # asks before encoding
+python -m vedit silence "<footage folder>" --name m2 --link copies
+```
+
+> **Tested 2026-11-30 with the dia93 clips:** proxies made with
+> `vedit copies ... --profile proxy` (2 files, 349 MB, 17 s, 3.6× realtime
+> for 4K HEVC). The dia93 timeline (originals) was imported and the proxies
+> attached with *Relink Proxy Media*. User result: "looks good".
+> **Milestone 2 closed 2026-11-30.**
+
+| # | Check                                                                 | Result | Notes |
+|---|-----------------------------------------------------------------------|--------|-------|
+| 1 | Timeline linked to copies (`--link copies`) imports, media online, plays smoothly | not tested | fallback; `output/dia93_on_proxies/` exists |
+| 2 | Same cuts as the original-linked timeline                             | not tested | (only relevant to row 1) |
+| 3 | Proxy copy of 4K footage on a 1080p timeline: framed the same as the original | not tested | (only relevant to row 1) |
+| 4 | Originals timeline + Media Pool right-click → *Proxy Media → Relink Proxy Media…*, folder `cache/edit_copies/proxy`: Resolve matches the proxies | ✅ | Resolve 21.1 has no plain "Link Proxy Media" entry |
+| 5 | With proxies linked: playback works                                   | ✅ (overall) |  |
+| 6 | Render (Deliver) uses the originals when proxies are linked           | not tested | Resolve's default; check on the first real export |
+
+**Decision:** the standard workflow is *timeline on the originals + proxies
+attached with Relink Proxy Media*. Linking the timeline to copies
+(`--link copies`) stays as the fallback.
 
 ## Environment notes
 

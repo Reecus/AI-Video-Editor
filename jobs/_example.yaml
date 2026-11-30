@@ -38,6 +38,11 @@ silence:                              # optional overrides of the pace preset
   # min_clip: 0.3                     # drop kept pieces shorter than this (s)
   # audio_stream: 0                   # which audio stream to analyse (lav mic on track 2? use 1)
 
+edit_copies:                          # vedit copies (DNxHR, for smooth playback in free Resolve)
+  profile: proxy                      # proxy: small, <=1080p, attach with Relink Proxy Media
+                                      # edit: full res (HQX for 10-bit sources), large
+  link: original                      # timeline points at: original | copies
+
 brief: >
   Short for Instagram about X. Strong hook in the first 3 s, cut tangents,
   end with the call to action.

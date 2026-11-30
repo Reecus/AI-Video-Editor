@@ -23,6 +23,9 @@ Resolve import findings: [docs/resolve_notes.md](docs/resolve_notes.md).
 - Timeline export: **FCPXML 1.10**, with zooms done through `adjust-transform`
   (fixed or keyframed), overlays as ProRes 4444, and subtitles as SRT.
   OTIO is not used for the timeline. Details: docs/resolve_notes.md §8.
+- Playback: timeline on the originals; DNxHR proxies from `vedit copies` attached in
+  Resolve with *Proxy Media → Relink Proxy Media* (resolve_notes §10).
+- Status: milestones 0–2 done; next is 3 (transcription + subtitles), see roadmap.
 
 ## Rules
 1. Never modify, move or delete original media: `input/` or any path in `cache/media_roots.txt`
@@ -38,7 +41,10 @@ Resolve import findings: [docs/resolve_notes.md](docs/resolve_notes.md).
 ## Commands
 - `python -m pip install -e .`: install the `vedit` package (once)
 - `python -m vedit probe <paths...|job.yaml>`: media properties (read-only)
-- `python -m vedit silence <job.yaml|paths...> [--format portrait] [--dry-run]`:
+- `python -m vedit copies <job.yaml|paths...> [--profile proxy|edit] [--dry-run]`:
+  DNxHR copies -> `cache/edit_copies/<profile>/<stem>.mov`. Heavy render: dry-run first,
+  ask the user, then pass `--yes`.
+- `python -m vedit silence <job.yaml|paths...> [--format portrait] [--link copies] [--dry-run]`:
   silence cut -> `output/<name>/<name>_silence_vNNN.fcpxml` + `.json` report
 - `python scripts/make_test_media.py`: create synthetic test clips
 - `python scripts/make_resolve_tests.py`: write milestone-0 FCPXML/OTIO/SRT to `output/resolve_tests/`

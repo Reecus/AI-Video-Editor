@@ -66,6 +66,13 @@ class SilenceSettings(BaseModel):
     audio_stream: int = Field(0, ge=0, description="which audio stream to analyse (0 = first)")
 
 
+class EditCopies(BaseModel):
+    """Edit-friendly DNxHR copies (see vedit.copies)."""
+    model_config = ConfigDict(extra="forbid")
+    profile: Literal["proxy", "edit"] = "proxy"
+    link: Literal["original", "copies"] = "original"  # what the exported timeline points at
+
+
 class Style(BaseModel):
     model_config = ConfigDict(extra="allow")  # later milestones add keys
     pace: Literal["relaxed", "normal", "fast"] = "normal"
@@ -87,6 +94,7 @@ class Job(BaseModel):
     language: str | None = None
     style: Style = Field(default_factory=Style)
     silence: SilenceSettings = Field(default_factory=SilenceSettings)
+    edit_copies: EditCopies = Field(default_factory=EditCopies)
     brief: str | None = None
 
     @field_validator("sources", mode="before")
@@ -94,7 +102,7 @@ class Job(BaseModel):
     def _src(cls, v):
         return _as_list(v)
 
-    @field_validator("assets", "style", "silence", mode="before")
+    @field_validator("assets", "style", "silence", "edit_copies", mode="before")
     @classmethod
     def _empty_section(cls, v):
         return {} if v is None else v  # a section with every key commented out
