@@ -440,6 +440,11 @@ ignored). FCPXML cannot carry the blur, so it is added in Resolve, once:
 
 ## 17. Does Resolve import a blur from FCPXML?
 
+> **Tested 2026-12-01: no.** None of the clips was blurred. FCPXML cannot
+> carry the blur: the background blur stays a manual step in Resolve
+> (Gaussian Blur on one ` bg` clip + Paste Attributes, §16). The exporter's
+> `Clip.filters` support stays, unused, for later tests (or the Studio API).
+
 If it does, `blur` mode can add the blur itself (no manual Paste Attributes).
 
 ```powershell
