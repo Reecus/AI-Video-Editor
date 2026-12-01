@@ -20,6 +20,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -108,6 +109,88 @@ class Transcript:
             for s in d.pop("segments", [])
         ]
         return cls(segments=segs, **d)
+
+
+# ---------------------------------------------------------------- fixes (job.transcript_fixes)
+
+
+def _norm(text: str) -> str:
+    return re.sub(r"[^\w%]+", "", text.lower())
+
+
+def spread_words(text: str, start: float, end: float) -> list[Word]:
+    """Words of `text` spread over [start, end] in proportion to their length (a fix has no real timing)."""
+    toks = text.split()
+    weights = [len(t) + 1 for t in toks]
+    total = sum(weights) or 1
+    out, t = [], start
+    for tok, wgt in zip(toks, weights):
+        d = (end - start) * wgt / total
+        out.append(Word(round(t, 3), round(t + d * 0.9, 3), tok, 1.0))
+        t += d
+    return out
+
+
+def _matches_source(fix_source: str | None, path: str) -> bool:
+    if fix_source is None:
+        return True
+    p = Path(path)
+    return fix_source.lower() in (p.name.lower(), p.stem.lower())
+
+
+def apply_fixes(t: Transcript, fixes: list) -> list[str]:
+    """Apply job transcript fixes to `t` in place (see job.TranscriptFix). Returns notes for the log."""
+    notes = []
+    for f in fixes:
+        if not _matches_source(f.source, t.source):
+            continue
+        # flatten to (segment index, word); fixes rebuild the segments from this list
+        flat = [(i, w) for i, s in enumerate(t.segments) for w in s.words]
+        if f.at is not None:
+            a, b = f.at
+            gone = [w.text for _, w in flat if a <= w.start < b]
+            new_seg = len(t.segments)
+            flat = [(i, w) for i, w in flat if not a <= w.start < b]
+            flat += [(new_seg, w) for w in spread_words(f.text, a, b)]
+            notes.append(f"{Path(t.source).name} {a:g}-{b:g}s: '{f.text}'"
+                         + (f" (replaces '{' '.join(gone)}')" if gone else " (added)"))
+        else:
+            want = _norm(f.replace)
+            joined, starts, ends = "", [], []
+            for _, w in flat:
+                starts.append(len(joined))
+                joined += _norm(w.text)
+                ends.append(len(joined))
+            hits = 0
+            pos = 0
+            while want and (k := joined.find(want, pos)) >= 0:
+                pos = k + 1
+                if k not in starts or k + len(want) not in ends:
+                    continue  # not on word boundaries
+                i0, i1 = starts.index(k), ends.index(k + len(want))
+                seg = flat[i0][0]
+                new = [(seg, w) for w in spread_words(f.text, flat[i0][1].start, flat[i1][1].end)]
+                flat = flat[:i0] + new + flat[i1 + 1:]
+                hits += 1
+                joined, starts, ends = "", [], []  # re-index after the change
+                for _, w in flat:
+                    starts.append(len(joined))
+                    joined += _norm(w.text)
+                    ends.append(len(joined))
+                pos = 0 if not new else starts[i0] + len(_norm(f.text))
+            if hits:
+                notes.append(f"{Path(t.source).name}: '{f.replace}' -> '{f.text}'" + (f" ({hits}x)" if hits > 1 else ""))
+            elif f.source is not None:
+                notes.append(f"! {Path(t.source).name}: '{f.replace}' not found, fix not applied")
+        groups: dict[int, list[Word]] = {}
+        for i, w in flat:
+            groups.setdefault(i, []).append(w)
+        segs = []
+        for _, ws in groups.items():
+            ws.sort(key=lambda w: w.start)
+            segs.append(Segment(ws[0].start, ws[-1].end, " ".join(w.text for w in ws), ws))
+        t.segments = sorted(segs, key=lambda s: s.start)
+    return notes
 
 
 # ---------------------------------------------------------------- audio

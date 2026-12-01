@@ -28,7 +28,7 @@ language: es
 style:
   pace: normal                        # relaxed | normal | fast  (silence preset)
   zooms: subtle                       # off | subtle | punchy  (vedit zooms / subtitles)
-  captions: word-highlight            # caption layer: word-highlight | box | clean | off (SRT is always made)
+  captions: boxed                     # look: boxed (one word, box) | word-highlight | box | clean | off (SRT is always made)
   music_sync: cuts-on-beat            # off | cuts-on-beat | cuts-on-bar (music from assets.music)
   reframe: blur                       # landscape footage on a portrait timeline (or the reverse):
                                       # blur (whole picture over a frame-filling copy on the track below;
@@ -65,6 +65,9 @@ captions:                             # optional overrides of the style.captions
   # max_words: 5                      # words per caption on screen
   # max_lines: 2
   # srt_max_chars: 32                 # SRT line length (default by format)
+  # background: "#00000080"          # box behind each line, RGBA (boxed)
+  # delay: 0.13                       # s the subtitles appear after the words (SRT too; boxed: 0.13)
+  # max_word: 1.0                     # s a single word may stay on screen (boxed: 1.0)
 
 zooms:                                # optional overrides of the style.zooms preset
   # every: 3                          # punch-in every Nth cut (0 = off); alternates framing on jump cuts
@@ -88,6 +91,14 @@ music:                                # music track (assets.music) and beat sync
   # fade_out: 1.5                     # s, when the track is cut before its end
   # max_extend: 0.4                   # s a cut may move later to reach a beat
   # max_trim: 0.1                     # s a cut may move earlier (never into speech)
+
+# Corrections of what Whisper heard (used by digest, subtitles and build; the cache is not changed):
+# transcript_fixes:
+#   - source: take_1.MP4                # file name or stem; required with `at`
+#     at: [1.0, 6.2]                    # s in that file: speech Whisper missed (words spread over the range)
+#     text: "What was really said."
+#   - replace: "words Whisper wrote"    # matched ignoring case/punctuation, keeps their timing
+#     text: "what was said"
 
 brief: >
   Short for Instagram about X. Strong hook in the first 3 s, cut tangents,

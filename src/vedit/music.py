@@ -240,7 +240,7 @@ def place(tl: Timeline, info: MediaInfo, grid: BeatGrid, p: MusicParams, words: 
     avail = int(Fraction(info.duration).limit_denominator(1_000_000) * fps) - src_in
     if avail <= 0:
         raise ValueError(f"music start {start_s:g}s is past the end of {info.name}")
-    end = max((c.rec_out for c in tl.track("V1")), default=tl.duration)
+    end = max([c.rec_out for c in tl.track("V1")] + [tl.min_duration], default=tl.duration)  # through a black hold
     length = min(avail, end)
     warnings = []
     if avail < end:

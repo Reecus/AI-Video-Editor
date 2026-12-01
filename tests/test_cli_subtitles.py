@@ -44,9 +44,9 @@ def test_subtitles_srt_only(vroot, take, fake_whisper, capsys):
     out = vroot / "output" / "s"
     srt = (out / "s_subs_v001.srt").read_text(encoding="utf-8")
     cues = srt.strip().split("\n\n")
-    assert len(cues) == 10 and cues[0].splitlines()[2] == "uno dos tres."
-    # clip A keeps 0-4.15 s (frames 0-124), so cue 1 is at 0.5 s; cue 2 starts after the first cut
-    assert cues[0].splitlines()[1].startswith("00:00:00,500 -->")
+    # default look (boxed): one word per cue, 4 frames after the word (0.5 s + 4/30 s)
+    assert len(cues) == 30 and cues[0].splitlines()[2] == "uno"
+    assert cues[0].splitlines()[1].startswith("00:00:00,633 -->")
     report = json.loads((out / "s_subs_v001.json").read_text(encoding="utf-8"))
     assert [d["text"] for d in report["dropped_words"]] == ["perdida"]
     assert report["captions"]["overlay"] is None
@@ -107,10 +107,22 @@ def test_max_words_and_srt_drop_point(vroot, take, fake_whisper, capsys):
     out = vroot / "output" / "w"
     cues = (out / "w_subs_v001.srt").read_text(encoding="utf-8").strip().split("\n\n")
     assert len(cues) == 30 and all(len(c.splitlines()[2].split()) == 1 for c in cues)
-    # first word at 0.5 s = frame 15 -> 01:00:00:15 on Resolve's default timeline start
-    assert "01:00:00:15" in capsys.readouterr().out
+    # first word at 0.5 s = frame 15, shown 4 frames later (boxed) -> 01:00:00:19 on Resolve's default start
+    assert "01:00:00:19" in capsys.readouterr().out
     report = json.loads((out / "w_subs_v001.json").read_text(encoding="utf-8"))
-    assert report["srt_drop_at"] == {"frame": 15, "timecode": "01:00:00:15"}
+    assert report["srt_drop_at"] == {"frame": 19, "timecode": "01:00:00:19"}
     root = ET.fromstring((out / "w_subs_v001.fcpxml").read_text(encoding="utf-8").split(chr(10), 2)[2])
     marker = root.find(".//spine/asset-clip/marker")
-    assert marker is not None and marker.get("start") == "15/30s" and "SRT" in marker.get("value")
+    assert marker is not None and marker.get("start") == "19/30s" and "SRT" in marker.get("value")
+
+
+def test_other_look_keeps_grouped_srt_without_delay(vroot, take, fake_whisper):
+    job = vroot / "jobs" / "g.yaml"
+    job.parent.mkdir(exist_ok=True)
+    lines = ["name: g", f"sources: ['{take.as_posix()}']", "format: portrait", "style:", "  captions: word-highlight"]
+    job.write_text(chr(10).join(lines) + chr(10), encoding="utf-8")
+    assert main(["subtitles", str(job), "--captions", "off"]) == 0
+    cues = (vroot / "output" / "g" / "g_subs_v001.srt").read_text(encoding="utf-8").strip().split(chr(10) * 2)
+    # clip A keeps 0-4.15 s (frames 0-124), so cue 1 is at 0.5 s; cue 2 starts after the first cut
+    assert len(cues) == 10 and cues[0].splitlines()[2] == "uno dos tres."
+    assert cues[0].splitlines()[1].startswith("00:00:00,500 -->")

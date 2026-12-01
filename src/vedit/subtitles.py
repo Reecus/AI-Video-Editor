@@ -102,6 +102,33 @@ def retime(tl: Timeline, words_by_source: dict[str, list[Word]]) -> tuple[list[T
 # ---------------------------------------------------------------- line layout
 
 
+def adjust_timing(words: list[TlWord], fps: Fraction, delay: float = 0.0, max_word: float | None = None,
+                  total: int | None = None) -> list[TlWord]:
+    """Display timing of the words (captions + SRT), not the cut.
+
+    max_word: a word longer than this (s) keeps only its last max_word seconds (Whisper
+    often stretches a word's start over the pause before it). delay: every word appears
+    (and goes) this many seconds later. Words pushed past `total` are clipped or dropped.
+    """
+    from dataclasses import replace
+
+    d = round(delay * fps)
+    cap = round(max_word * fps) if max_word else None
+    out = []
+    for w in words:
+        start, end = w.start, w.end
+        if cap and end - start > cap:
+            start = end - cap
+        start, end = start + d, end + d
+        if total is not None:
+            end = min(end, total)
+        if out and start < out[-1].end:  # Whisper words can overlap by a frame: never two at once
+            start = out[-1].end
+        if end > start:
+            out.append(replace(w, start=start, end=end))
+    return out
+
+
 def wrap(widths: list[float], space: float, max_width: float, max_lines: int) -> list[list[int]] | None:
     """Split words into at most max_lines lines no wider than max_width.
 

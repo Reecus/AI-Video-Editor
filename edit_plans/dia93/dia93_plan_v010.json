@@ -1,0 +1,127 @@
+{
+ "version": 1,
+ "digest": "6b30df00",
+ "title": "Día 93: créeme",
+ "story": "In recorded order: the challenge intro, where he is (hotel in Japan) and why there is no gym footage, a light aside about the gym, then take 2: the workout is done (with the exact-time correction), no other way to prove it, so you'll have to believe me, the daily motto and the sign-off, held under 'Continuará...'.",
+ "segments": [
+  {
+   "id": "S001",
+   "role": "hook",
+   "reason": "the challenge intro: day 92, 20 minutes a day (text from the job's transcript fix)"
+  },
+  {
+   "id": "S003",
+   "role": "context",
+   "reason": "where he is: the hotel in Japan"
+  },
+  {
+   "id": "S004",
+   "role": "context",
+   "reason": "the problem: no filming allowed"
+  },
+  {
+   "id": "S006",
+   "role": "context",
+   "reason": "light aside, keeps the tone fun"
+  },
+  {
+   "id": "S010",
+   "role": "context",
+   "reason": "take 2 starts: the workout is done"
+  },
+  {
+   "id": "S011",
+   "role": "context",
+   "reason": "the funny precise correction (19 min 29 s)",
+   "zoom": "punch"
+  },
+  {
+   "id": "S016",
+   "role": "payoff",
+   "reason": "no other way to prove it"
+  },
+  {
+   "id": "S017",
+   "role": "payoff",
+   "reason": "punchline: so you'll have to believe me",
+   "zoom": "push"
+  },
+  {
+   "id": "S018",
+   "role": "cta",
+   "reason": "the challenge motto: 1% better every day"
+  },
+  {
+   "id": "S019",
+   "role": "outro",
+   "reason": "sign-off"
+  }
+ ],
+ "cut": [
+  {
+   "ids": [
+    "S002"
+   ],
+   "reason": "no speech after the intro"
+  },
+  {
+   "ids": [
+    "S005"
+   ],
+   "reason": "same 'believe me' joke as S017; saved for the punchline"
+  },
+  {
+   "ids": [
+    "S007"
+   ],
+   "reason": "filler ('sale vale')"
+  },
+  {
+   "ids": [
+    "S008-S009"
+   ],
+   "reason": "no speech between takes"
+  },
+  {
+   "ids": [
+    "S012-S014"
+   ],
+   "reason": "second telling of the no-filming rule, already said in S004"
+  },
+  {
+   "ids": [
+    "S015"
+   ],
+   "reason": "no speech"
+  }
+ ],
+ "titles": [
+  {
+   "text": "DÍA 93*",
+   "over": "S001",
+   "offset": 1.27,
+   "duration": 3.37,
+   "size": "large",
+   "reason": "the user's opening title: corrects the 'día 92' he says (as in his published edit)"
+  },
+  {
+   "text": "Continuará...",
+   "over": "S019",
+   "on_word": "siguiente",
+   "reason": "end title on the last word, through the 2 s black hold (user's published edit)"
+  }
+ ],
+ "hold_end": 2.0,
+ "low_confidence": [
+  {
+   "id": "S001",
+   "note": "the intro's words are spread evenly over 1.0-6.2 s (Whisper could not hear them): check the subtitle timing"
+  },
+  {
+   "id": "S005",
+   "note": "cut as a repeat of S017's joke; put it back if you want the setup early (+2.1 s)"
+  }
+ ],
+ "notes": "Rebuild of the user's published dia93 edit with the new defaults (boxed subtitles, titles, black hold).",
+ "hold": "black"
+}

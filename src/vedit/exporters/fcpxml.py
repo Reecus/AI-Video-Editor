@@ -8,6 +8,7 @@ Structure verified in milestone 0 (docs/resolve_notes.md):
   - Zooms: <adjust-transform scale>, fixed or keyframed, times the clip's reframing
     scale (frame_scale); reframing offset as <adjust-transform position>. Volume: <adjust-volume>, fixed or
     keyframed (music ducking; keyframes still to be confirmed in Resolve, resolve_notes §13).
+  - Titles (Timeline.titles) are connected <title> elements (Basic Title) on their lane.
   - Markers (Timeline.markers) are <marker> elements on the spine item under them.
   - Media is referenced by file:// URL, so the timeline points at the
     original footage wherever it is.
@@ -20,12 +21,14 @@ from __future__ import annotations
 
 from fractions import Fraction
 from pathlib import Path
-from xml.sax.saxutils import quoteattr
+from xml.sax.saxutils import escape, quoteattr
 
 from vedit.probe import MediaInfo
 from vedit.timeline import Clip, Timeline
 
 COLOR_SPACE = "1-1-1 (Rec. 709)"
+# Final Cut's Basic Title; free Resolve imports it as an editable text clip (milestone 0, resolve_notes §4).
+BASIC_TITLE = ".../Titles.localized/Bumper:Opener.localized/Basic Title.localized/Basic Title.moti"
 GAP_START = Fraction(3600)  # FCP convention for gap local time
 
 
@@ -159,6 +162,26 @@ class _Builder:
             out.append(head + (f">{ps}\n{ind}</filter-video>" if ps else "/>"))
         return out
 
+    def title_xml(self, t, ind: str, offset: Fraction, lane: int, offset_rate: Fraction | None) -> str:
+        ref = self.effect(BASIC_TITLE, "Basic Title")
+        self.n_styles = getattr(self, "n_styles", 0) + 1
+        ts = f"ts{self.n_styles}"
+        lines = [
+            f'{ind}<title ref="{ref}" lane="{lane}" name={quoteattr(t.name or t.text)} '
+            f'offset="{rt(offset, offset_rate, self.tl.fps)}" start="0s" '
+            f'duration="{rt(Fraction(t.duration) / self.tl.fps, self.tl.fps)}">',
+            f'{ind}  <text>',
+            f'{ind}    <text-style ref="{ts}">{escape(t.text)}</text-style>',
+            f'{ind}  </text>',
+            f'{ind}  <text-style-def id="{ts}">',
+            f'{ind}    <text-style font={quoteattr(t.font)} fontSize="{_g(t.size)}" fontFace={quoteattr(t.face)} '
+            f'fontColor={quoteattr(t.color)} alignment="center"'
+            + (' shadowColor="0 0 0 0.6" shadowOffset="10 315" shadowBlurRadius="16"' if t.shadow else "") + "/>",
+            f'{ind}  </text-style-def>',
+            f'{ind}</title>',
+        ]
+        return chr(10).join(lines)
+
     # ---------------------------------------------------------- clips
 
     def local_start(self, c: Clip) -> Fraction:
@@ -258,6 +281,13 @@ def export(tl: Timeline) -> str:
             offset = start + Fraction(c.rec_in - r) / fps  # in the parent's local time
             parent_rate = parent.media.frame_rate if parent else fps
             children[i].append(b.clip_xml(c, ind, offset, lane_of(track, below), [], parent_rate))
+
+    for t in sorted(tl.titles, key=lambda t: t.rec_in):
+        i = next(i for i, (r, d, _, _) in enumerate(spine) if r <= t.rec_in < r + d)
+        r, _, start, parent = spine[i]
+        offset = start + Fraction(t.rec_in - r) / fps
+        parent_rate = parent.media.frame_rate if parent else fps
+        children[i].append(b.title_xml(t, ind, offset, lane_of(t.track, below), parent_rate))
 
     for frame, note in sorted(tl.markers):
         i = next(i for i, (r, d, _, _) in enumerate(spine) if r <= frame < r + d)

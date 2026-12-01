@@ -303,8 +303,8 @@ def test_subtitles_with_zooms(vroot, take, monkeypatch):
     z = report["zooms"]
     assert z["emphasis_from"] == "words"
     assert any(x["kind"] == "emphasis" and "19!" in x["reason"] for x in z["zooms"])
-    # splits do not move the subtitles: still 10 cues, first at 0.5 s
+    # splits do not move the subtitles: one cue per word (20), first at 0.5 s (+4 frames, boxed)
     cues = (folder / "s_subs_v001.srt").read_text(encoding="utf-8").strip().split("\n\n")
-    assert len(cues) == 10 and cues[0].splitlines()[1].startswith("00:00:00,500")
+    assert len(cues) == 20 and cues[0].splitlines()[1].startswith("00:00:00,633")
     # and now `vedit zooms` finds the cached transcript
     assert main(["zooms", str(take), "--name", "z", "--dry-run"]) == 0

@@ -1,11 +1,9 @@
 # Test job for milestone 6 (LLM planning): day 93 of the daily exercise challenge.
 name: dia93
 sources:
-  - "E:/Proyectos/Ejercicio/Dias 91 a 120/Dia 93"
+  - "E:/Proyectos/Ejercicio/Dias 91 a 120/Dia 93/DJI_*.MP4"   # the raw takes only (Dia93.mov is the final render)
 assets:
-  music: tests/media/music_100bpm_long.wav   # synthetic 100 BPM test track
-  broll: [tests/media/broll.mp4]              # synthetic landscape b-roll (Resolve check)
-  images: [tests/media/logo.png]
+  music: "E:/Proyectos/Musica/J pop/ES_Konichiwa - Rocket Jr.mp3"   # 129 BPM, upbeat (chosen 2026-12-01)
 format: portrait
 target_duration: 30s
 language: es
@@ -13,7 +11,7 @@ language: es
 style:
   pace: normal
   zooms: subtle
-  captions: word-highlight
+  captions: boxed
   music_sync: cuts-on-beat
 
 brief: >
@@ -22,3 +20,15 @@ brief: >
   believe me". Keep the clips in their recorded (chronological) order: do not
   re-order them, only choose what to cut. Keep it light and fast, end with the
   sign-off.
+
+# What Whisper got wrong (applied to every use of the transcript; the cache keeps Whisper's own result).
+transcript_fixes:
+  - source: DJI_20260929162439_0055_D.MP4
+    at: [1.0, 6.2]   # said under heavy noise; Whisper hears nothing here (timing estimated)
+    text: "Este es el día 92, viendo si puedo ponerme mamado haciendo 20 minutos de ejercicio al día."
+  - source: DJI_20260929165542_0056_D.MP4
+    replace: "Así que bueno, tengo que creerme."
+    text: "Así que van a tener que creerme."
+  - source: DJI_20260929165542_0056_D.MP4
+    replace: "Un 100 %"
+    text: "1%"

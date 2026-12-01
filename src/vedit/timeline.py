@@ -12,7 +12,7 @@ Tracks: "V1" is the main (spine) track; its clips carry their own audio (A1).
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from fractions import Fraction
 
 from vedit.probe import MediaInfo
@@ -54,6 +54,30 @@ class Clip:
 
 
 @dataclass
+class Title:
+    """Editable on-screen text (FCPXML Basic Title -> a text clip in Resolve), on a track V2+.
+
+    Default look from the user's dia93 edit: Montserrat SemiBold, white, soft drop shadow,
+    centred; the build sizes it to 70% of the width (portrait) / 40% (landscape). Free Resolve imports
+    the text and font, not the shadow, and its size unit differs (resolve_notes §18).
+    """
+    text: str
+    track: str
+    rec_in: int
+    duration: int
+    name: str = ""
+    font: str = "Montserrat"
+    face: str = "SemiBold"
+    size: float = 105.0  # FCPXML fontSize
+    color: str = "1 1 1 1"  # RGBA 0-1
+    shadow: bool = True
+
+    @property
+    def rec_out(self) -> int:
+        return self.rec_in + self.duration
+
+
+@dataclass
 class Timeline:
     name: str
     fps: Fraction
@@ -61,17 +85,21 @@ class Timeline:
     height: int
     clips: list[Clip] = field(default_factory=list)
     markers: list[tuple[int, str]] = field(default_factory=list)  # (timeline frame, note)
+    titles: list[Title] = field(default_factory=list)
+    min_duration: int = 0  # frames: e.g. a black hold at the end with nothing on V1
 
     def track(self, name: str) -> list[Clip]:
         return sorted((c for c in self.clips if c.track == name), key=lambda c: c.rec_in)
 
     @property
     def tracks(self) -> list[str]:
-        return sorted({c.track for c in self.clips}, key=lambda t: (t[0] != "V", int(t[1:])))
+        """Tracks in use (clips and titles), video first."""
+        names = {c.track for c in self.clips} | {t.track for t in self.titles}
+        return sorted(names, key=lambda t: (t[0] != "V", int(t[1:])))
 
     @property
     def duration(self) -> int:
-        return max((c.rec_out for c in self.clips), default=0)
+        return max([c.rec_out for c in self.clips] + [t.rec_out for t in self.titles] + [self.min_duration])
 
     def validate(self) -> list[str]:
         """Problems that would make an invalid or misleading timeline."""
@@ -94,10 +122,65 @@ class Timeline:
                             f"outside media ({c.media.frames} frames)"
                         )
                 prev = c
+        for t in self.titles:
+            if t.track[0] != "V" or int(t.track[1:]) < 2:
+                errors.append(f"title {t.text!r}: on {t.track} (titles go on V2 or above)")
+            if t.duration <= 0 or t.rec_in < 0:
+                errors.append(f"title {t.text!r}: bad range {t.rec_in}+{t.duration}")
+            if any(c.track == t.track and c.rec_in < t.rec_out and t.rec_in < c.rec_out for c in self.clips) or any(
+                    o is not t and o.track == t.track and o.rec_in < t.rec_out and t.rec_in < o.rec_out
+                    for o in self.titles):
+                errors.append(f"title {t.text!r}: overlaps another item on {t.track}")
         for frame, note in self.markers:
             if not 0 <= frame < max(self.duration, 1):
                 errors.append(f"marker {note!r} at frame {frame} is outside the timeline")
         return errors
+
+
+def clip_to_dict(c: Clip) -> dict:
+    """A clip for the JSON report (media by path + hash), enough to rebuild the timeline (preview)."""
+    d = {"track": c.track, "name": c.name, "media": c.media.path, "hash": c.media.hash,
+         "rec_in": c.rec_in, "duration": c.duration, "src_in": c.src_in}
+    if c.scale is not None:
+        d["scale"] = c.scale
+    if c.scale_keys:
+        d["scale_keys"] = [list(k) for k in c.scale_keys]
+    if c.frame_scale is not None:
+        d["frame_scale"] = c.frame_scale
+    if c.position != (0.0, 0.0):
+        d["position"] = list(c.position)
+    if c.volume_db is not None:
+        d["volume_db"] = c.volume_db
+    if c.volume_keys:
+        d["volume_keys"] = [list(k) for k in c.volume_keys]
+    if c.role:
+        d["role"] = c.role
+    if c.video_only:
+        d["video_only"] = True
+    return d
+
+
+def timeline_to_dict(tl: Timeline) -> dict:
+    return {"name": tl.name, "fps": f"{tl.fps.numerator}/{tl.fps.denominator}", "size": [tl.width, tl.height],
+            "frames": tl.duration, "clips": [clip_to_dict(c) for c in sorted(tl.clips, key=lambda c: (c.track, c.rec_in))],
+            "markers": [list(m) for m in tl.markers],
+            "titles": [asdict(t) for t in tl.titles], "min_duration": tl.min_duration}
+
+
+def timeline_from_dict(d: dict, media: dict[str, MediaInfo]) -> Timeline:
+    """Inverse of timeline_to_dict; `media` maps each clip's path to its (probed) MediaInfo."""
+    tl = Timeline(d["name"], Fraction(d["fps"]), *d["size"])
+    for c in d["clips"]:
+        tl.clips.append(Clip(
+            media[c["media"]], c["track"], c["rec_in"], c["duration"], c.get("src_in", 0), c.get("name", ""),
+            scale=c.get("scale"), scale_keys=[tuple(k) for k in c.get("scale_keys", [])],
+            volume_db=c.get("volume_db"), volume_keys=[tuple(k) for k in c.get("volume_keys", [])],
+            role=c.get("role"), frame_scale=c.get("frame_scale"), position=tuple(c.get("position", (0.0, 0.0))),
+            video_only=c.get("video_only", False)))
+    tl.markers = [tuple(m) for m in d.get("markers", [])]
+    tl.titles = [Title(**t) for t in d.get("titles", [])]
+    tl.min_duration = d.get("min_duration", 0)
+    return tl
 
 
 def split_clip(c: Clip, at: int, fps: Fraction, names: tuple[str, str] | None = None) -> tuple[Clip, Clip]:

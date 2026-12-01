@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from vedit import media, project
 
@@ -101,6 +101,9 @@ class CaptionSettings(BaseModel):
     max_width: float | None = Field(None, gt=0, le=1)
     max_lines: int | None = Field(None, ge=1, le=4)
     max_words: int | None = Field(None, ge=1)  # words per cue; when set, applies to the SRT too (1 = word by word)
+    background: str | None = None  # "#RRGGBBAA" box behind each line (boxed preset)
+    delay: float | None = Field(None, ge=-1, le=1)  # s: subtitles appear this much after the words (SRT too)
+    max_word: float | None = Field(None, gt=0)  # s: longer words are shown only for their last seconds
     srt_max_chars: int | None = Field(None, ge=10)  # SRT line length (default by format)
 
 
@@ -134,11 +137,38 @@ class MusicSettings(BaseModel):
     max_trim: float | None = Field(None, ge=0)  # s a cut may move earlier (never into speech)
 
 
+class TranscriptFix(BaseModel):
+    """A correction of what Whisper heard, applied wherever the transcript is used (never in the cache).
+
+    replace: words Whisper wrote (matched ignoring case and punctuation) -> `text`, same timing.
+    at: [start, end] seconds in `source` where `text` was said (speech Whisper missed or garbled,
+        e.g. under noise); its words are spread over the range and replace anything heard there.
+    """
+    model_config = ConfigDict(extra="forbid")
+    text: str = Field(min_length=1)
+    replace: str | None = None
+    at: tuple[float, float] | None = None
+    source: str | None = None  # file name (or stem); required with `at`, optional with `replace` (all sources)
+
+    @model_validator(mode="after")
+    def _one_kind(self):
+        if (self.replace is None) == (self.at is None):
+            raise ValueError("a transcript fix needs exactly one of 'replace' or 'at'")
+        if self.at is not None:
+            if self.source is None:
+                raise ValueError("a transcript fix with 'at' needs 'source' (the file name)")
+            if not 0 <= self.at[0] < self.at[1]:
+                raise ValueError(f"bad 'at' range {list(self.at)} (start < end, seconds)")
+        return self
+
+
 class Style(BaseModel):
     model_config = ConfigDict(extra="allow")  # later milestones add keys
     pace: Literal["relaxed", "normal", "fast"] = "normal"
     zooms: str = "off"  # off | subtle | punchy
-    captions: str = "word-highlight"  # caption layer preset: word-highlight | box | clean | off
+    # caption look (vedit.captions presets): boxed (default: the user's own style) | word-highlight | box |
+    # clean | off. It also sets the SRT's timing and words per cue (boxed: one word, 0.13 s later).
+    captions: str = "boxed"
     music_sync: Literal["off", "cuts-on-beat", "cuts-on-bar"] = "off"
     # footage of another shape than the timeline (landscape on portrait): the whole picture over a
     # blurred copy of itself (blur, a render), fill the frame following the face (face), centre crop
@@ -165,6 +195,7 @@ class Job(BaseModel):
     captions: CaptionSettings = Field(default_factory=CaptionSettings)
     zooms: ZoomSettings = Field(default_factory=ZoomSettings)
     music: MusicSettings = Field(default_factory=MusicSettings)
+    transcript_fixes: list[TranscriptFix] = Field(default_factory=list)
     brief: str | None = None
 
     @field_validator("sources", mode="before")

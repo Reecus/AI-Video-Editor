@@ -478,3 +478,34 @@ writes its own effects into FCPXML at all, and in what form.
   `_opentime` extension). `.otio` files are written as plain JSON
   (`Clip.1`, `ExternalReference.1` schemas, readable by any OTIO version).
   Switch to the library later if it gets 3.14 wheels, or use a 3.12/3.13 venv.
+
+## 18. The user's finished dia93 edit (2026-12-01)
+
+The user adjusted `dia93_edit_v008` in Resolve and rendered
+`E:/Proyectos/Ejercicio/Dias 91 a 120/Dia 93/Dia93.mov` (read-only; the job's
+sources are now `DJI_*.MP4` so the render is not picked up). Measured on the
+render (frame-exact against our preview; picture, cuts, zooms and framing unchanged):
+
+- **Subtitles** (Resolve subtitle track, burned in): one word at a time, as
+  spoken (not uppercase), Montserrat SemiBold, cap height 75 px (~104 px font),
+  white, on a black 50% rounded box 137 px high (fixed, centred on the capitals),
+  ~23 px wider than the text each side, centred at y 1535 (80% of 1920).
+- **Timing:** every cue 4 frames (0.13 s) later than our SRT; "19" (Whisper
+  stretched it over the pause, 2.2 s) shown only around when it is said; the
+  estimated "haciendo" cue removed.
+- **Titles:** "DÍA 93*" (the correction joke) 1.27-4.64 s, ~210 px, centred,
+  soft drop shadow; "Continuará..." ~105 px from the last word ("siguiente")
+  to the end.
+- **End:** 2 s of black (not a frozen frame), the music going on and fading out.
+
+Now the defaults: caption preset `boxed` (vedit.captions), title look
+(Montserrat SemiBold + shadow), plan `hold: black`, `titles[].on_word`,
+`titles[].size`. Rebuild check: `dia93_edit_v009` (plan v010) matches the render
+at the sampled frames.
+
+| # | Check (next Resolve import) | Result | Notes |
+|---|-----------------------------|--------|-------|
+| 1 | Titles come in as Montserrat SemiBold (FCPXML `font` + `fontFace`) | ✅ | |
+| 2 | Title drop shadow imported (`shadowColor/Offset/BlurRadius`) | ❌ | user adds it from a template (paste attributes) |
+| 3 | FCPXML title `fontSize` 210/105 gives about the sizes above | ❌ too big | unit differs; titles now sized to 70%/40% of the width for our own renders; user adjusts in Resolve |
+| 4 | Black hold: spine gap at the end, music runs to the end | | |

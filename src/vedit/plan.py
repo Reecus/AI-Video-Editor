@@ -70,6 +70,16 @@ class PlanBroll(_Strict):
     reason: str = Field(min_length=3)
 
 
+class PlanTitle(_Strict):
+    text: str = Field(min_length=1, max_length=80)  # editable text clip in Resolve (Basic Title)
+    over: str  # a segment of the plan
+    offset: float = Field(0.0, ge=0)  # s after the segment starts (or after on_word)
+    on_word: str | None = None  # start when this word of the segment is spoken (as its subtitle shows)
+    duration: float | None = Field(None, gt=0)  # s; default: to the segment's end (last segment: through hold_end)
+    size: Literal["normal", "large"] = "normal"  # ignored: titles span 70% (portrait) / 40% (landscape) of the width
+    reason: str = Field(min_length=3)
+
+
 class LowConfidence(_Strict):
     id: str
     note: str = Field(min_length=3)
@@ -83,6 +93,9 @@ class Plan(_Strict):
     segments: list[PlanSegment] = Field(min_length=1)  # in playing order
     cut: list[PlanCut] = Field(default_factory=list)
     broll: list[PlanBroll] = Field(default_factory=list)
+    titles: list[PlanTitle] = Field(default_factory=list)
+    hold_end: float = Field(0.0, ge=0, le=10)  # s after the last segment (e.g. under an end title)
+    hold: Literal["black", "freeze"] = "black"  # what hold_end shows: black (user's choice) or the last frame
     low_confidence: list[LowConfidence] = Field(default_factory=list)
     notes: str = ""
     revised_from: str | None = None  # set by vedit when a revision is applied
@@ -329,6 +342,7 @@ class Check:
     frames: int = 0  # planned timeline length (before beat sync)
     placed: list[Placed] = field(default_factory=list)
     cut_ids: list[str] = field(default_factory=list)
+    hold_frames: int = 0  # plan.hold_end in frames (included in `frames`)
 
     @property
     def ok(self) -> bool:
@@ -404,6 +418,30 @@ def check(plan: Plan, d: Digest) -> Check:
             W(f"{where}: runs {b.offset + dur - seg_s:.1f}s past the end of {b.over} (over the next segment)")
         if dur < BROLL_MIN:
             E(f"{where}: {dur:.2f}s is too short (min {BROLL_MIN:g}s)")
+
+    for i, t in enumerate(plan.titles, 1):
+        where = f"title {i} ({t.text!r} over {t.over})"
+        p = placed.get(t.over)
+        if p is None:
+            E(f"{where}: {t.over} is not in the plan's segments")
+            continue
+        seg_s = float(Fraction(p.rec_out - p.rec_in) / fps)
+        last = plan.segments[-1].id == t.over
+        room = seg_s + (plan.hold_end if last else 0)
+        if t.on_word is not None:
+            seg = d.segment(t.over)
+            norm = lambda x: "".join(ch for ch in x.lower() if ch.isalnum() or ch == "%")
+            if seg is not None and norm(t.on_word) not in [norm(w) for w in (seg.text or "").split()]:
+                E(f"{where}: on_word {t.on_word!r} is not a word of {t.over}")
+        if t.offset >= room:
+            E(f"{where}: offset {t.offset:g}s is past the segment ({seg_s:.1f}s)")
+        elif t.duration is not None and t.offset + t.duration > room + 1e-6:
+            W(f"{where}: runs {t.offset + t.duration - room:.1f}s past {t.over} (over the next segment)")
+    if plan.hold_end and plan.hold_end * fps < 1:
+        E(f"hold_end {plan.hold_end:g}s is shorter than a frame")
+    r.hold_frames = round(plan.hold_end * fps)
+    rec += r.hold_frames
+    r.frames = rec
 
     for x in plan.low_confidence:
         if d.segment(x.id) is None:

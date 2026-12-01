@@ -65,6 +65,19 @@ them into frames (`vedit build`). Validation: `python -m vedit plan <file>`.
 | `broll[].start` | no | seconds into the b-roll video (default 0) |
 | `broll[].fit` | no | `fill` (default: crop to the frame) or `fit` (whole picture, bars) |
 | `broll[].reason` | yes | why |
+| `titles[].text` | yes | on-screen text (an editable Basic Title in Resolve, centred, on the track above the picture) |
+| `titles[].over` | yes | a segment of the plan; the title starts with it |
+| `titles[].offset` | no | seconds after that segment starts, or after `on_word` (default 0) |
+| `titles[].on_word` | no | start when this word of the segment shows as a subtitle (e.g. the last word, for an end title) |
+| `titles[].size` | no | ignored (kept for old plans): every title spans 70% of the width in portrait, 40% in landscape |
+| `titles[].duration` | no | seconds (default: to the end of the segment; for the last segment, through `hold_end`) |
+| `titles[].reason` | yes | why |
+| `hold_end` | no | seconds after the last segment (e.g. under an end title; default 0, max 10). Counts toward the target. The music plays on and fades out |
+| `hold` | no | what the hold shows: `black` (default, the user's choice) or `freeze` (a still of the last frame on V1) |
+
+Titles look like the user's dia93 edit: Montserrat SemiBold, white, centred, sized to span 70% of the
+frame width (portrait) or 40% (landscape). Free Resolve keeps the text and font but not the shadow, and
+its size unit differs: the user adjusts titles from a template in Resolve (paste attributes).
 | `low_confidence[]` | no | `{"id", "note"}`: choices the user should check |
 | `notes` | no | anything else for the user |
 

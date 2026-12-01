@@ -341,10 +341,13 @@ def test_cli_digest_plan_revise_build(vroot, take, fake_whisper, capsys):
     assert main(["plan", str(pfile), "--revise", str(rev)]) == 1  # already applied
     capsys.readouterr()
 
-    assert main(["build", str(p2), "--captions", "off"]) == 0
+    assert main(["build", str(p2), "--captions", "off", "--preview", "--yes"]) == 0  # the /preedit call
     out = vroot / "output" / "t"
+    assert (out / "t_edit_v001_preview.mp4").stat().st_size > 0
+    md = (out / "t_edit_v001_report.md").read_text(encoding="utf-8")
+    assert "## Plan" in md and "t_plan_v002.json" in md
     srt = (out / "t_edit_v001.srt").read_text(encoding="utf-8")
-    assert [c.splitlines()[2] for c in srt.strip().split("\n\n")] == ["frase 3.", "frase 1.", "frase 2."]
+    assert [c.splitlines()[2] for c in srt.strip().split("\n\n")] == ["frase", "3.", "frase", "1.", "frase", "2."]  # boxed: word by word
     root = ET.fromstring((out / "t_edit_v001.fcpxml").read_text(encoding="utf-8").split("\n", 2)[2])
     names = [c.get("name") for c in root.find(".//spine").iter("asset-clip") if c.get("lane") is None]
     assert names == [ids[2], f"{ids[0]}", ids[1]]

@@ -12,7 +12,7 @@ Resolve import findings: [docs/resolve_notes.md](docs/resolve_notes.md).
   (enforced by `.claude/hooks/protect_input.py` and by `vedit.project.check_writable`).
 - `input/`: optional local originals, **read-only**
 - `jobs/`: job.yaml files (template: `jobs/_example.yaml`) · `edit_plans/<name>/`: digests, LLM edit plans,
-  revisions (JSON; schema docs/plan_schema.md). Planning workflow: skill `plan-edit` (.claude/skills/).
+  revisions (JSON; schema docs/plan_schema.md). Planning workflow: skill `plan-edit`; whole chain: skill `preedit` (`/preedit jobs/<job>.yaml`) (.claude/skills/).
 - `output/`, `cache/`, `transcripts/`: generated, git-ignored
 - `src/vedit/`: Python package (`python -m vedit ...`) · `scripts/`: one-off tools
 - `tests/`: pytest; `tests/media/` holds synthetic clips from `scripts/make_test_media.py`
@@ -26,13 +26,14 @@ Resolve import findings: [docs/resolve_notes.md](docs/resolve_notes.md).
   OTIO is not used for the timeline. Details: docs/resolve_notes.md §8.
 - Playback: timeline on the originals; DNxHR proxies from `vedit copies` attached in
   Resolve with *Proxy Media → Relink Proxy Media* (resolve_notes §10).
+- Whisper mistakes are corrected in the job (`transcript_fixes`: `replace` or `at` + `text`), never in the cache.
 - Transcription: faster-whisper on the RTX 5060 (CUDA 12 DLLs from the `nvidia-*-cu12` pip wheels,
   loaded by `vedit.transcribe`). Audio is decoded with FFmpeg, never PyAV (PyAV 19 breaks faster-whisper's decoder).
 - Beats: librosa (`pip install -e .[music]`, Python 3.14 wheels exist). Audio always decoded with FFmpeg.
 - Reframing (landscape footage on portrait timelines): default `blur` = picture at fit x `reframe_zoom` (2) over a frame-filling copy of
   the same clip on the track below (blur added by the user in Resolve; never render backgrounds). Optional `face`
   (OpenCV 4.x, `.[reframe]`). FCPXML position: 1% of frame height (resolve_notes §15-16).
-- Status: milestones 0–2 and 4 done; 3, 5 and 6 implemented (awaiting the Resolve import checks, resolve_notes §11, §13, §14); next is 7 (one-command run + preview).
+- Status: milestones 0–2 and 4 done; 3, 5, 6 and 7 implemented (awaiting the Resolve import checks, resolve_notes §11, §13, §14); next is 8 (Studio, later) / 9 (presets).
 
 ## Rules
 1. Never modify, move or delete original media: `input/` or any path in `cache/media_roots.txt`
@@ -55,7 +56,10 @@ Resolve import findings: [docs/resolve_notes.md](docs/resolve_notes.md).
   silence cut -> `output/<name>/<name>_silence_vNNN.fcpxml` + `.json` report
 - `python -m vedit transcribe <job.yaml|paths...> [--model] [--language es] [--show]`: Whisper words,
   cached in `cache/transcribe/`, readable copies in `transcripts/`
-- `python -m vedit subtitles <job.yaml|paths...> [silence options] [--captions word-highlight|box|clean|off] [--max-words N] [--dry-run]`:
+- Subtitle look: preset `boxed` is the default (the user's own style): one word at a time, Montserrat SemiBold on a
+  50% black rounded box at 80% height, 0.13 s after the word, long words trimmed to their last 1 s. It sets the SRT
+  timing too, also with `--captions off` (no layer). Other looks: word-highlight, box, clean (vedit.captions).
+- `python -m vedit subtitles <job.yaml|paths...> [silence options] [--captions boxed|word-highlight|box|clean|off] [--max-words N] [--dry-run]`:
   silence cut + transcript -> `output/<name>/<name>_subs_vNNN.fcpxml` + `.srt` + `_captions.mov` (V2) + `.json`.
   The caption layer is a render: dry-run first, ask the user, then pass `--yes`.
 - `python -m vedit zooms <job.yaml|paths...> [silence options] [--zooms subtle|punchy] [--emphasis auto|words|loudness|off] [--dry-run]`:
@@ -72,7 +76,12 @@ Resolve import findings: [docs/resolve_notes.md](docs/resolve_notes.md).
   `--revise` applies a change request and writes the next plan version
 - `python -m vedit build <plan.json> [zoom/music options] [--captions ...] [--yes] [--dry-run]`: plan -> timeline
   + beat sync, zooms, music, SRT (+ caption layer, a render: ask, then `--yes`) -> `output/<name>/<name>_edit_vNNN.fcpxml`.
-  Only after the user approved the plan.
+  Only after the user approved the plan. `--preview` then renders the preview (below).
+- Every timeline command also writes `<timeline>_report.md` (decisions, media, settings, Resolve steps, command)
+  and stores the clip layout in its `.json`. `python -m vedit report <timeline.json> [--show]` rewrites a missing one.
+- `python -m vedit preview <timeline.json> [--long-side 960] [--yes] [--dry-run]`: low-res MP4 of a written timeline
+  (`<timeline>_preview.mp4`, blur shown, SRT burned in when there is no caption layer; reads proxies when they exist).
+  Light render (seconds): ask, then `--yes`.
 - `python scripts/make_test_media.py`: create synthetic test clips (+ Spanish TTS `speech_es.mp4` on Windows)
 - `python scripts/make_reframe_test.py`: calibration timeline for reframing (resolve_notes §15)
 - `python scripts/make_resolve_tests.py`: write milestone-0 FCPXML/OTIO/SRT to `output/resolve_tests/`

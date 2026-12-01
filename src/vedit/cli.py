@@ -11,6 +11,10 @@
   digest     JOB.yaml | PATH...    transcript segments with IDs for the LLM plan -> edit_plans/<name>/
   plan       PLAN.json             check a plan and show it for review (--revise FILE: apply a change request)
   build      PLAN.json             the plan's timeline + beat sync, zooms, music, subtitles -> output/<name>/
+  preview    TIMELINE.json         low-res MP4 of a written timeline, to check it before Resolve
+  report     TIMELINE.json         (re)write the Markdown edit report of a timeline
+
+Every timeline is written as .fcpxml + .json (settings, clip layout) + _report.md.
 
 PATH can be a file, a folder (its media files, natural order) or a glob
 pattern such as "D:/Footage/**/*.mp4". Media can live on any drive.
@@ -36,11 +40,13 @@ from vedit import job as jobmod
 from vedit import digest as dg
 from vedit import plan as pl
 from vedit import reframe as rf
+from vedit import preview as pv
+from vedit import report as rp
 from vedit import silence as sil
 from vedit.exporters import fcpxml
 from vedit.probe import MediaInfo, probe
 from vedit.timecode import fmt_hms, fps_label, frames_to_tc, parse_fps
-from vedit.timeline import Clip, Timeline, from_keep_ranges
+from vedit.timeline import Clip, Timeline, Title, from_keep_ranges, timeline_from_dict, timeline_to_dict
 from vedit.tools import ToolError
 
 
@@ -154,6 +160,8 @@ class Cut:
     linked: list[MediaInfo]
     tl: Timeline
     report_sources: list[dict]
+    # Plan builds only: held last frame + titles, added after beat sync and zooms (see _add_ending)
+    ending: dict | None = None
 
 
 def _silence_cut(args: argparse.Namespace) -> Cut:
@@ -209,10 +217,25 @@ def _report_head(cut: Cut) -> dict:
         "job_file": str(cut.job_path.resolve()) if cut.job_path else None,
         "job": cut.job.model_dump(),
         "params": asdict(cut.params),
+        "command": "python -m vedit " + " ".join(_quote_arg(a) for a in sys.argv[1:]),
         "timeline": {"fps": f"{cut.fps.numerator}/{cut.fps.denominator}", "size": list(cut.size),
                      "frames": cut.tl.duration, "clips": len(cut.tl.clips)},
         "sources": cut.report_sources,
     }
+
+
+def _quote_arg(a: str) -> str:
+    return f'"{a}"' if (not a or any(ch in a for ch in " \t'")) else a
+
+
+def _save_timeline(cut: Cut, xml_path: Path, text: str, report: dict) -> Path:
+    """Write <timeline>.fcpxml, .json (report + final clip layout, for `vedit preview`) and _report.md."""
+    report["layout"] = timeline_to_dict(cut.tl)
+    js = xml_path.with_suffix(".json")
+    project.write_new(xml_path, text)
+    project.write_new(js, json.dumps(report, indent=1, ensure_ascii=False))
+    project.write_new(rp.outputs_for(js)["report"], rp.to_markdown(report, js))
+    return js
 
 
 def cmd_silence(args: argparse.Namespace) -> int:
@@ -229,10 +252,9 @@ def cmd_silence(args: argparse.Namespace) -> int:
     xml_path, version = project.next_version(out_dir, f"{rj.name}_silence", ".fcpxml")
     report = _report_head(cut)
     report["reframe"] = reframed
-    project.write_new(xml_path, text)
-    project.write_new(xml_path.with_suffix(".json"), json.dumps(report, indent=1, ensure_ascii=False))
+    js = _save_timeline(cut, xml_path, text, report)
     print(f"\nwrote {xml_path}")
-    print(f"      {xml_path.with_suffix('.json').name} (settings + cut list)")
+    print(f"      {js.name} (settings + cut list), {rp.outputs_for(js)['report'].name}")
     print("Resolve: File > Import > Timeline..., keep 'Use sizing information' on, 'Use color information' off.")
     return 0
 
@@ -373,6 +395,22 @@ def _transcribe_all(infos: list[MediaInfo], p: tr.TranscribeParams, use_cache: b
     return out
 
 
+def _fix_transcripts(transcripts: dict[str, tr.Transcript], job: jobmod.Job) -> None:
+    """Apply the job's transcript_fixes (in memory; the cache keeps Whisper's own result)."""
+    if not job.transcript_fixes:
+        return
+    notes = []
+    for t in transcripts.values():
+        notes += tr.apply_fixes(t, job.transcript_fixes)
+    known = {Path(t.source).name.lower() for t in transcripts.values()} | {Path(t.source).stem.lower() for t in transcripts.values()}
+    for f in job.transcript_fixes:
+        if f.source and f.source.lower() not in known:
+            notes.append(f"! transcript fix for '{f.source}': no such source")
+    print(f"transcript fixes ({len(job.transcript_fixes)} in the job):")
+    for n in notes:
+        print(f"  {n}")
+
+
 def cmd_transcribe(args: argparse.Namespace) -> int:
     if _is_job(args.paths):
         job_path = Path(args.paths[0])
@@ -406,6 +444,7 @@ def cmd_subtitles(args: argparse.Namespace) -> int:
     tparams = _transcribe_params(job, args)
     print()
     transcripts = _transcribe_all(cut.infos, tparams, use_cache=not args.no_cache, write_files=not args.dry_run)
+    _fix_transcripts(transcripts, job)
 
     # Words follow the V1 clips (which may point at edit copies) back to the original's transcript.
     words_by_source = {link.path: transcripts[m.path].words for m, link in zip(cut.infos, cut.linked)}
@@ -423,16 +462,24 @@ def _write_timeline(cut: Cut, args: argparse.Namespace, words: list | None, drop
     words = words or []
     if args.max_words:
         job.captions.max_words = args.max_words
-    max_words = job.captions.max_words  # set explicitly: both the SRT and the caption layer
+    preset = args.captions or job.style.captions
+    # The look sets the subtitle timing and words per cue for the SRT too, even when the caption
+    # layer is off (--captions off): the job's preset, or the one asked for.
+    look_name = preset if preset != "off" else job.style.captions
+    overrides = job.captions.model_dump(exclude={"srt_max_chars"}, exclude_none=True)
+    look = captions.CaptionStyle.from_preset(look_name, **overrides) if look_name != "off" else None
+    max_words = job.captions.max_words or (1 if look and look.max_words == 1 else None)
+    if look and (look.delay or look.max_word):
+        words = subs.adjust_timing(words, fps, look.delay, look.max_word, tl.duration)
     srt_chars = job.captions.srt_max_chars or subs.SRT_MAX_CHARS[job.format]
     srt_rules = subs.CueRules(max_words=max_words) if max_words else subs.SRT_RULES
     srt_cues = subs.build_cues(words, fps, subs.char_layout(srt_chars, 2), srt_rules, tl.duration)
 
-    preset = args.captions or job.style.captions
     renderer = None
     ov_cues: list[subs.Cue] = []
     if preset != "off" and words:
-        overrides = job.captions.model_dump(exclude={"srt_max_chars"}, exclude_none=True)
+        if max_words:
+            overrides["max_words"] = max_words
         if max_words == 1:  # one word per cue: a highlight would just colour every word
             overrides.setdefault("highlight", "none")
         style = captions.CaptionStyle.from_preset(preset, **overrides)
@@ -493,7 +540,8 @@ def _write_timeline(cut: Cut, args: argparse.Namespace, words: list | None, drop
     text = fcpxml.export(tl)
     report = _report_head(cut)
     report.update(extra)
-    report["captions"] = {"preset": preset, "style": asdict(renderer.style) if renderer else None,
+    report["captions"] = {"preset": preset, "look": look_name,
+                          "style": asdict(renderer.style) if renderer else (asdict(look) if look else None),
                           "overlay": overlay.path if overlay else None, "srt_max_chars": srt_chars}
     report["srt_drop_at"] = {"frame": srt_cues[0].start, "timecode": frames_to_tc(srt_cues[0].start, fps, 1)} if srt_cues else None
     report["cues"] = [{"start": c.start, "end": c.end, "text": c.text} for c in srt_cues]
@@ -502,20 +550,21 @@ def _write_timeline(cut: Cut, args: argparse.Namespace, words: list | None, drop
     report.update(arranged)
     if srt_cues:
         project.write_new(srt_path, subs.to_srt(srt_cues, fps))
-    project.write_new(xml_path, text)
-    project.write_new(xml_path.with_suffix(".json"), json.dumps(report, indent=1, ensure_ascii=False))
+    js = _save_timeline(cut, xml_path, text, report)
     print(f"\nwrote {xml_path}")
     if srt_cues:
         print(f"      {srt_path.name} (editable subtitles, timeline time)")
     if overlay:
         print(f"      {mov_path.name} (styled captions, on {cap_track})")
-    print(f"      {xml_path.with_suffix('.json').name} (settings, cues, dropped words"
-          + (", the plan)" if kind == "edit" else ")"))
+    print(f"      {js.name} (settings, cues, dropped words"
+          + (", the plan)" if kind == "edit" else ")") + f", {rp.outputs_for(js)['report'].name}")
     print("Resolve: File > Import > Timeline... (sizing on, color off)"
           + (", then File > Import > Subtitle... the .srt" if srt_cues else ""))
     if srt_cues:
         print(f"         drag the subtitle clip so it STARTS at {frames_to_tc(srt_cues[0].start, fps, 1)} "
               "(snap to the 'SRT' marker / playhead), not at the timeline start")
+    if getattr(args, "preview", False):
+        return _preview(js, args.yes)
     return 0
 
 
@@ -575,10 +624,9 @@ def cmd_zooms(args: argparse.Namespace) -> int:
     xml_path, _ = project.next_version(out_dir, f"{cut.rj.name}_zooms", ".fcpxml")
     report = _report_head(cut)
     report.update(arranged)
-    project.write_new(xml_path, text)
-    project.write_new(xml_path.with_suffix(".json"), json.dumps(report, indent=1, ensure_ascii=False))
+    js = _save_timeline(cut, xml_path, text, report)
     print(f"\nwrote {xml_path}")
-    print(f"      {xml_path.with_suffix('.json').name} (settings, cut list, every zoom with its reason)")
+    print(f"      {js.name} (settings, cut list, every zoom with its reason), {rp.outputs_for(js)['report'].name}")
     print("Resolve: File > Import > Timeline..., keep 'Use sizing information' on (zooms are sizing), 'Use color information' off.")
     return 0
 
@@ -594,6 +642,7 @@ def _cached_words(cut: Cut, args: argparse.Namespace) -> dict[str, list] | None:
               "speech-safe beat sync and ducking)")
         return None
     print(f"words: cached transcripts for {len(found)}/{len(cut.infos)} source(s)")
+    _fix_transcripts(found, cut.job)
     return {link.path: found[m.path].words for m, link in zip(cut.infos, cut.linked) if m.path in found}
 
 
@@ -687,6 +736,8 @@ def _arrange(cut: Cut, args: argparse.Namespace, words_by_source: dict[str, list
 
     zoom_style = _zoom_style(cut.job, args, zoom_default)
     reports["zooms"] = _apply_zooms(cut, zoom_style, words, args) if zoom_style != "off" else None
+    if cut.ending:
+        reports["ending"] = _add_ending(cut, args, words)
 
     if m:
         pl = mu.place(tl, m.info, m.grid, m.params, words)
@@ -705,6 +756,99 @@ def _arrange(cut: Cut, args: argparse.Namespace, words_by_source: dict[str, list
         reports["music"] = None
     reports["reframe"] = _reframe(cut, args)
     return words, dropped, reports
+
+
+def _still(c: Clip, cut: Cut, dry_run: bool) -> MediaInfo:
+    """The last frame of clip `c` as a PNG in output/<name>/stills/ (made once, never overwritten)."""
+    frame = c.src_in + c.src_frames(cut.fps) - 1
+    path = project.project_dir("output") / cut.rj.name / "stills" / f"{Path(c.media.path).stem}_f{frame}.png"
+    if dry_run and not path.exists():
+        return MediaInfo(str(path), "image", 0, "", width=c.media.width, height=c.media.height)
+    if not path.exists():
+        project.check_writable(path).parent.mkdir(parents=True, exist_ok=True)
+        rate = c.media.frame_rate or cut.fps
+        from vedit.tools import ffmpeg_stderr
+        ffmpeg_stderr(["-nostdin", "-ss", f"{float(Fraction(frame) / rate):.6f}", "-i", c.media.path,
+                       "-frames:v", "1", "-update", "1", str(project.check_writable(path))])
+    return probe(path, use_cache=False)
+
+
+# Titles span this share of the frame width (user, 2026-12-01): 70% in portrait, 40% in landscape.
+TITLE_WIDTH = {"portrait": 0.70, "square": 0.60, "landscape": 0.40}
+TITLE_MAX = 0.25  # font size at most 25% of the short side (short texts would get huge)
+
+
+def _title_size(text: str, width: int, height: int, fmt: str) -> float:
+    """Font size (px on this timeline) that makes `text` span TITLE_WIDTH of the frame width."""
+    from PIL import ImageFont
+
+    probe_title = Title(text, "V2", 0, 1)
+    font = ImageFont.truetype(str(pv.title_font(probe_title)), 100)
+    l, _, r, _ = font.getbbox(text)
+    size = 100 * TITLE_WIDTH.get(fmt, 0.6) * width / max(1, r - l)
+    return round(min(size, TITLE_MAX * min(width, height)), 1)
+
+
+def _norm_word(x: str) -> str:
+    return "".join(ch for ch in x.lower() if ch.isalnum() or ch == "%")
+
+
+def _add_ending(cut: Cut, args: argparse.Namespace, words: list | None = None) -> dict:
+    """The plan's hold after the last segment (black, or a still of the last frame on V1) and its
+    titles (Basic Titles above the picture). A title with on_word starts when that word's subtitle shows."""
+    tl, fps, e = cut.tl, cut.fps, cut.ending
+    out: dict = {"hold_frames": 0, "hold": e.get("hold_mode", "black"), "still": None, "titles": []}
+    v1 = tl.track("V1")
+    end_of_plan = tl.duration
+    look = cut.job.style.captions
+    delay = 0
+    if look in captions.PRESETS:
+        delay = round(captions.CaptionStyle.from_preset(
+            look, **cut.job.captions.model_dump(exclude={"srt_max_chars"}, exclude_none=True)).delay * fps)
+    if e["hold"] > 0 and v1 and e.get("hold_mode", "black") == "black":
+        tl.min_duration = end_of_plan + e["hold"]
+        out["hold_frames"] = e["hold"]
+        print(f"end: {fmt_hms(e['hold'] / float(fps))} of black after the last segment")
+    elif e["hold"] > 0 and v1:
+        last = v1[-1]
+        still = _still(last, cut, args.dry_run)
+        scale = last.scale_keys[-1][1] if last.scale_keys else last.scale
+        tl.clips.append(Clip(still, "V1", last.rec_out, e["hold"], 0, f"{last.name} hold", scale=scale,
+                             frame_scale=last.frame_scale, position=last.position))
+        out.update(hold_frames=e["hold"], still=still.path)
+        print(f"end: last frame of {last.name} held {fmt_hms(e['hold'] / float(fps))} ({Path(still.path).name})")
+    top = max((int(t[1:]) for t in tl.tracks if t[0] == "V"), default=1)
+    for t in e["titles"]:
+        clip = next((c for c in tl.track("V1") if c.name == t["clip"]), None)
+        if clip is None:
+            print(f"  ! title {t['text']!r}: clip {t['clip']} not found, title left out")
+            continue
+        seg_in = clip.rec_in + t["in_clip"]
+        start = seg_in + t["offset"]
+        if t.get("on_word"):
+            seg_end = min(seg_in + t["seg_len"], end_of_plan)
+            hit = next((w for w in (words or []) if seg_in <= w.start < seg_end
+                        and _norm_word(w.text) == _norm_word(t["on_word"])), None)
+            if hit is None:
+                print(f"  ! title {t['text']!r}: word {t['on_word']!r} not found on the timeline; starts with the segment")
+            else:
+                start = hit.start + delay + t["offset"]
+        if t["duration"]:
+            end = start + t["duration"]
+        elif t["last"]:
+            end = tl.duration
+        else:
+            end = min(seg_in + t["seg_len"], end_of_plan)
+        end = min(end, tl.duration)
+        if end - start < 1:
+            print(f"  ! title {t['text']!r}: no room after beat sync, left out")
+            continue
+        size = _title_size(t["text"], tl.width, tl.height, cut.job.format)
+        title = Title(t["text"], f"V{top + 1}", start, end - start, name=t["text"], size=size)
+        tl.titles.append(title)
+        out["titles"].append({"text": t["text"], "track": title.track, "rec_in": start, "rec_out": end})
+        print(f"title on {title.track}: \"{t['text']}\" {fmt_hms(start / float(fps))}-{fmt_hms(end / float(fps))}")
+    return out
 
 
 def _reframe_mode(job: jobmod.Job, args: argparse.Namespace) -> str:
@@ -772,10 +916,9 @@ def cmd_music(args: argparse.Namespace) -> int:
     xml_path, _ = project.next_version(out_dir, f"{cut.rj.name}_music", ".fcpxml")
     report = _report_head(cut)
     report.update(arranged)
-    project.write_new(xml_path, text)
-    project.write_new(xml_path.with_suffix(".json"), json.dumps(report, indent=1, ensure_ascii=False))
+    js = _save_timeline(cut, xml_path, text, report)
     print(f"\nwrote {xml_path}")
-    print(f"      {xml_path.with_suffix('.json').name} (settings, cut list, beat moves, music placement)")
+    print(f"      {js.name} (settings, cut list, beat moves, music placement), {rp.outputs_for(js)['report'].name}")
     print("Resolve: File > Import > Timeline..., keep 'Use sizing information' on, 'Use color information' off.")
     return 0
 
@@ -804,6 +947,7 @@ def cmd_digest(args: argparse.Namespace) -> int:
     print()
     with_audio = [m for m in cut.infos if m.audio]
     transcripts = _transcribe_all(with_audio, tparams, use_cache=not args.no_cache, write_files=not args.dry_run)
+    _fix_transcripts(transcripts, cut.job)
     words = [transcripts[m.path].words if m.path in transcripts else None for m in cut.infos]
     keeps = [[tuple(k) for k in s["keep_frames"]] for s in cut.report_sources]
 
@@ -874,6 +1018,20 @@ def _review(path: Path, p: pl.Plan, d: dg.Digest, r: pl.Check) -> None:
             at = by_id.get(b.over)
             when = f"@{fmt_hms(sec(at.rec_in) + b.offset)}" if at else ""
             print(f"  {b.asset} {a.name if a else '?'} over {b.over} {when} ({b.fit}): {b.reason}")
+    if p.titles:
+        by_id = {pc.id: pc for pc in r.placed}
+        print("\ntitles:")
+        for t in p.titles:
+            at = by_id.get(t.over)
+            when = f"@{fmt_hms(sec(at.rec_in) + t.offset)}" if at else ""
+            long = f"{t.duration:g}s" if t.duration else "to the segment end" + (
+                " + hold" if p.hold_end and p.segments[-1].id == t.over else "")
+            if t.on_word:
+                when = f"on '{t.on_word}'" + (f" +{t.offset:g}s" if t.offset else "")
+            print(f"  \"{t.text}\" ({t.size}) over {t.over} {when}, {long}: {t.reason}")
+    if p.hold_end:
+        what = "of black" if p.hold == "black" else "holding the last frame"
+        print(f"\nend: {p.hold_end:g}s {what} after the last segment")
     if flagged:
         print("\nlow confidence (please check):")
         for sid, note in flagged.items():
@@ -1001,9 +1159,22 @@ def _plan_cut(args: argparse.Namespace, p: pl.Plan, d: dg.Digest) -> tuple[Cut, 
     params = sil.SilenceParams(**d.silence)
     report_sources = [{"path": m.path, "hash": m.hash, "fps": m.fps, "frames": m.frames, "linked": k.path}
                       for m, k in zip(infos, linked)]
+    ending = None
+    if p.titles or p.hold_end:
+        pre = {x.id: x for x in placed}
+        titles = []
+        for t in p.titles:
+            x = pre[t.over]
+            clip = next(c for c in tl.track("V1") if c.rec_in <= x.rec_in < c.rec_out)
+            titles.append({"text": t.text, "clip": clip.name, "in_clip": x.rec_in - clip.rec_in,
+                           "seg_len": x.rec_out - x.rec_in, "offset": round(t.offset * d.frame_rate),
+                           "duration": round(t.duration * d.frame_rate) if t.duration else None,
+                           "last": p.segments[-1].id == t.over, "on_word": t.on_word,
+                           })
+        ending = {"hold": round(p.hold_end * d.frame_rate), "hold_mode": p.hold, "titles": titles}
     print(f"plan: {len(p.segments)} segments -> {len(tl.track('V1'))} clips on V1"
           + (f", {len(p.broll)} b-roll" if p.broll else "") + f", {fmt_hms(tl.duration / float(d.frame_rate))}")
-    return Cut(job, job_path, rj, params, d.frame_rate, tuple(d.size), infos, linked, tl, report_sources), placed
+    return Cut(job, job_path, rj, params, d.frame_rate, tuple(d.size), infos, linked, tl, report_sources, ending), placed
 
 
 def cmd_build(args: argparse.Namespace) -> int:
@@ -1027,8 +1198,82 @@ def cmd_build(args: argparse.Namespace) -> int:
                       "segments": [asdict(x) for x in placed],
                       "cut": [{"ids": pl.expand_ids(c.ids, d), "reason": c.reason} for c in p.cut],
                       "broll": [b.model_dump() for b in p.broll],
+                      "titles": [t.model_dump() for t in p.titles], "hold_end": p.hold_end,
                       "low_confidence": [x.model_dump() for x in p.low_confidence]}}
     return _write_timeline(cut, args, words, dropped, arranged, "edit", extra)
+
+
+# ---------------------------------------------------------------- preview + report
+
+
+def _load_report(path: Path) -> dict:
+    path = Path(path).with_suffix(".json")
+    if not path.exists():
+        raise ValueError(f"no timeline report {path} (give the .json written next to the .fcpxml)")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _preview(js: Path, yes: bool, long_side: int = pv.LONG_SIDE, dry_run: bool = False) -> int:
+    js = Path(js).with_suffix(".json")
+    r = _load_report(js)
+    lay = r.get("layout")
+    if not lay:
+        raise ValueError(f"{js.name} has no clip layout (written before milestone 7): write the timeline again")
+    media = {}
+    for c in lay["clips"]:
+        if c["media"] not in media:
+            m = probe(Path(c["media"]))
+            if m.hash != c["hash"]:
+                raise ValueError(f"{m.name} changed since the timeline was written")
+            media[c["media"]] = m
+    tl = timeline_from_dict(lay, media)
+    files = rp.outputs_for(js)
+    out = files["preview"]
+    if out.exists():
+        print(f"preview exists: {out} (not overwritten)")
+        return 1
+    has_layer = any(c.name == "captions" for c in tl.clips)
+    srt = files["subtitles"] if not has_layer and files["subtitles"].exists() else None
+    w, h = pv.preview_size(tl, long_side)
+    ps = pv.pieces(tl)
+    proxied = sum(1 for m in media.values() if pv.play_path(m) != m.path)
+    print(f"\npreview: {w}x{h}, {fmt_hms(tl.duration / float(tl.fps))}, {len(ps)} pieces, "
+          f"{len(media)} media ({proxied} read from proxies)"
+          + (", SRT burned in (no caption layer)" if srt else "") + f" -> {out.name}")
+    if dry_run:
+        print("dry run: nothing rendered")
+        return 0
+    if not (yes or _confirm("Render the low-res preview now?")):
+        print("preview NOT rendered (confirm interactively, or pass --yes)")
+        return 0
+    started = time.time()
+    cues = [(c["start"], c["end"], c["text"]) for c in r.get("cues", [])] if srt else None
+    pv.render(tl, out, srt=srt, srt_style=(r.get("captions") or {}).get("style"), cues=cues, long_side=long_side,
+              on_progress=lambda stage, x: print(
+        f"\r  {stage:7s} {x * 100:5.1f}%", end="", flush=True))
+    print(f"\r  rendered in {time.time() - started:.0f}s, {_size(out.stat().st_size)}          ")
+    print(f"wrote {out}")
+    return 0
+
+
+def cmd_preview(args: argparse.Namespace) -> int:
+    return _preview(Path(args.timeline), args.yes, args.long_side, args.dry_run)
+
+
+def cmd_report(args: argparse.Namespace) -> int:
+    js = Path(args.timeline).with_suffix(".json")
+    r = _load_report(js)
+    md = rp.outputs_for(js)["report"]
+    text = rp.to_markdown(r, js)
+    if args.show:
+        print(text)
+        return 0
+    if md.exists():
+        print(f"{md} exists (not overwritten; --show prints a fresh one)")
+        return 1
+    project.write_new(md, text)
+    print(f"wrote {md}")
+    return 0
 
 
 # ---------------------------------------------------------------- main
@@ -1171,10 +1416,24 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--captions", help=f"caption layer preset: {', '.join(captions.CAPTION_PRESETS)}, off "
                                       "(default: job's style.captions)")
     e.add_argument("--max-words", type=int, help="most words per caption (1 = word by word)")
-    e.add_argument("--yes", action="store_true", help="render the caption layer without asking")
+    e.add_argument("--yes", action="store_true", help="render the caption layer (and --preview) without asking")
+    e.add_argument("--preview", action="store_true", help="then render the low-res preview MP4 (asks first)")
     _add_zoom_args(e)
     _add_music_args(e)
     e.set_defaults(func=cmd_build)
+
+    v = sub.add_parser("preview", help="low-res MP4 of a written timeline (check it before Resolve)")
+    v.add_argument("timeline", help="output/<name>/<name>_<kind>_vNNN.json (or its .fcpxml)")
+    v.add_argument("--long-side", type=int, default=pv.LONG_SIDE,
+                   help=f"preview size: long side in px (default {pv.LONG_SIDE})")
+    v.add_argument("--yes", action="store_true", help="render without asking")
+    v.add_argument("--dry-run", action="store_true", help="show what would be rendered")
+    v.set_defaults(func=cmd_preview)
+
+    w = sub.add_parser("report", help="(re)write the Markdown edit report of a timeline")
+    w.add_argument("timeline", help="output/<name>/<name>_<kind>_vNNN.json (or its .fcpxml)")
+    w.add_argument("--show", action="store_true", help="print it instead of writing")
+    w.set_defaults(func=cmd_report)
     return ap
 
 

@@ -465,6 +465,26 @@ subtle); user result: "I really liked it" (docs/resolve_notes.md §12).
 **Done when:** one job file produces an importable timeline, subtitles,
 preview and report, with my review step in the middle.
 
+**Status: implemented (2026-12-01).**
+- Skill `.claude/skills/preedit/SKILL.md` (`/preedit jobs/<job>.yaml`): probe ->
+  copies check (dry run) -> `digest` -> plan (plan-edit rules) -> `vedit plan`
+  -> **review stop** -> `build --preview --yes --captions off` -> hand-over.
+  No separate `vedit run` command: `digest` already chains probe, silence and
+  transcription, and the plan needs the LLM and the user in between.
+- Every timeline command writes `<timeline>_report.md` (vedit.report) from its
+  JSON: plan segments/cuts/b-roll with reasons, zooms, beat sync, framing,
+  subtitles, media + hashes, all settings, the Resolve steps (SRT timecode,
+  blur paste) and the exact command. `vedit report <json>` for older ones.
+- The JSON now holds the final clip layout (`layout`), so the preview is built
+  from the same data as the FCPXML: `vedit preview <json>` (vedit.preview).
+  Pass 1 renders each stretch of V1 with the V0 under it (fit x frame_scale x
+  zoom, keyframed zooms as per-frame scale expressions, position, background
+  blurred), pass 2 joins them and adds V2+ (b-roll, logo, caption layer) and
+  audio (V1 sound, music with its volume keyframes, muted clips silent). With
+  no caption layer the SRT is burned in plainly. Proxies are used when they
+  exist. dia93 (24 s, 4K sources via proxies, 540x960): 5 s.
+- `build --preview` renders it right after the timeline (asks, or `--yes`).
+
 ### 8. Studio exporter (later, once Studio is purchased)
 
 - Resolve API: create the project and timeline, import media into bins,

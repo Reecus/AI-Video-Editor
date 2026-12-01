@@ -10,7 +10,11 @@ frame (image2pipe at the timeline rate), so each word change lands on an
 exact timeline frame. The file covers the whole timeline (transparent where
 nobody speaks) and starts at timeline frame 0.
 
-Presets (style.captions in the job): word-highlight, box, clean.
+Presets (style.captions in the job): boxed (default), word-highlight, box, clean.
+boxed is the user's own look (dia93, 2026-12-01): one word at a time, as spoken,
+Montserrat SemiBold on a 50% black rounded box at 80% of the height, shown 4
+frames (0.13 s) after the word starts; a word longer than 1 s keeps only its last
+second (Whisper stretches words over the pause before them).
 Any preset value can be overridden in the job's `captions:` section.
 """
 
@@ -30,6 +34,9 @@ from vedit.tools import ToolError, find_exe
 
 # Sizes are pixels for a 1080 px short side (scaled to the timeline).
 PRESETS: dict[str, dict] = {
+    "boxed": dict(font="Montserrat SemiBold.ttf", size=104, uppercase=False, color="#FFFFFF", highlight="none",
+                  stroke=0, background="#00000080", position=0.80, max_words=1, max_lines=1,
+                  delay=0.13, max_word=1.0),
     "word-highlight": dict(font="ariblk.ttf", size=74, uppercase=True, color="#FFFFFF",
                            highlight="color", highlight_color="#FFD400", stroke=7, max_words=5),
     "box": dict(font="ariblk.ttf", size=70, uppercase=True, color="#FFFFFF", highlight="box",
@@ -59,6 +66,10 @@ class CaptionStyle:
     max_lines: int = 2
     max_words: int = 5
     line_spacing: float = 1.1
+    background: str | None = None  # "#RRGGBBAA": a rounded box behind each line (boxed)
+    box_pad: float = 0.22  # box: horizontal padding, fraction of the font size
+    delay: float = 0.0  # s: cues appear this much after the words start (SRT too)
+    max_word: float | None = None  # s: a longer word is shown only for its last max_word seconds
 
     @classmethod
     def from_preset(cls, preset: str, **overrides) -> CaptionStyle:
@@ -122,6 +133,8 @@ class Renderer:
             return None
         widths = [self.font.getlength(self.text(t)) + 2 * self.stroke for t in texts]
         extra = 2 * self.pad if self.style.highlight == "box" else 0
+        if self.style.background:
+            extra = 2 * round(self.size * self.style.box_pad)
         return wrap(widths, self.space, self.max_width - extra, self.style.max_lines)
 
     def png(self, img) -> bytes:
@@ -144,6 +157,8 @@ class Renderer:
         img = Image.new("RGBA", (self.w, self.h), (0, 0, 0, 0))
         d = ImageDraw.Draw(img)
         lines = cue.lines or [list(range(len(cue.words)))]
+        if s.background:
+            return self._draw_boxed(img, d, cue, lines)
         top = round(self.h * self.position - self.line_h * len(lines) / 2)
         for li, line in enumerate(lines):
             texts = [self.text(cue.words[i].text) for i in line]
@@ -166,6 +181,32 @@ class Renderer:
                 x += wd + self.space
         return img
 
+    def _draw_boxed(self, img, d, cue: Cue, lines: list[list[int]]):
+        """Each line on its own rounded box; the box height is fixed by the font (not by the letters),
+        centred on the capital letters; `position` is the centre of the middle line."""
+        from PIL import Image, ImageDraw
+
+        s = self.style
+        _, cap_top, _, base = self.font.getbbox("H")  # relative to the text origin
+        cap = base - cap_top
+        pad_x = round(self.size * s.box_pad)
+        above, below = round(cap * 0.43), round(cap * 0.40)  # measured on the user's render
+        radius = max(2, round(self.size * 0.12))
+        n = len(lines)
+        for li, line in enumerate(lines):
+            text = " ".join(self.text(cue.words[i].text) for i in line)
+            cy = self.h * s.position + (li - (n - 1) / 2) * (cap + above + below + round(self.size * 0.15))
+            w = self.font.getlength(text)
+            x = (self.w - w) / 2
+            y = cy - (cap_top + base) / 2
+            l, _, r, _ = d.textbbox((x, y), text, font=self.font)
+            box = (round(l - pad_x), round(y + cap_top - above), round(r + pad_x), round(y + base + below))
+            layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
+            ImageDraw.Draw(layer).rounded_rectangle(box, radius=radius, fill=s.background)
+            img.alpha_composite(layer)
+            d.text((x, y), text, font=self.font, fill=s.color, stroke_width=self.stroke, stroke_fill=s.stroke_color)
+        return img
+
     def states(self, cues: list[Cue], total: int) -> list[tuple[int, int, Cue | None, int | None]]:
         """(start, end, cue, active word) runs covering frames [0, total)."""
         runs: list[tuple[int, int, Cue | None, int | None]] = []
@@ -173,13 +214,16 @@ class Renderer:
         for c in cues:
             if c.start > pos:
                 runs.append((pos, c.start, None, None))
+            if c.end <= pos:
+                continue  # inside the previous cue (overlapping cues): skip it
             if self.style.highlight == "none":
-                runs.append((c.start, c.end, c, None))
+                runs.append((max(c.start, pos), c.end, c, None))
             else:
                 for i, w in enumerate(c.words):
-                    a = c.start if i == 0 else max(w.start, c.start)
+                    a = max(c.start if i == 0 else max(w.start, c.start), pos)
                     b = c.words[i + 1].start if i + 1 < len(c.words) else c.end
                     b = min(b, c.end)
+                    pos = max(pos, b) if b > a else pos
                     if b > a:
                         runs.append((a, b, c, i))
             pos = max(pos, c.end)

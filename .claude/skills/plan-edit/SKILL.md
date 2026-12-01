@@ -31,6 +31,9 @@ Schema and rules: [docs/plan_schema.md](../../../docs/plan_schema.md). Read it f
    timeline + SRT and skips the render), and only pass `--yes` if the user
    asks for the caption layer. `--captions off` skips it without asking.
    Tell the user the output path and the Resolve import steps it printed.
+   It also writes `<name>_edit_vNNN_report.md`. Add `--preview` for a low-res
+   MP4 to check first (asks; with `--yes` it renders, so pair it with `--captions off`
+   unless the caption layer is wanted). The whole chain is the `preedit` skill.
 
 ## Revising a plan
 
