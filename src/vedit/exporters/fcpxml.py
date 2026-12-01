@@ -6,6 +6,7 @@ Structure verified in milestone 0 (docs/resolve_notes.md):
     item under them; their offset is in that parent's local (source) time.
   - Extra audio tracks are connected clips with negative lanes.
   - Zooms: <adjust-transform scale>, fixed or keyframed. Volume: <adjust-volume>.
+  - Markers (Timeline.markers) are <marker> elements on the spine item under them.
   - Media is referenced by file:// URL, so the timeline points at the
     original footage wherever it is.
 
@@ -198,6 +199,15 @@ def export(tl: Timeline) -> str:
             offset = start + Fraction(c.rec_in - r) / fps  # in the parent's local time
             parent_rate = parent.media.frame_rate if parent else fps
             children[i].append(b.clip_xml(c, ind, offset, lane_of(track), [], parent_rate))
+
+    for frame, note in sorted(tl.markers):
+        i = next(i for i, (r, d, _, _) in enumerate(spine) if r <= frame < r + d)
+        r, _, start, parent = spine[i]
+        at = start + Fraction(frame - r) / fps
+        parent_rate = parent.media.frame_rate if parent else fps
+        children[i].append(
+            f'{ind}<marker start="{rt(at, parent_rate, fps)}" duration="{rt(1 / fps, fps)}" value={quoteattr(note)}/>'
+        )
 
     items = []
     for (r, d, start, c), kids in zip(spine, children):

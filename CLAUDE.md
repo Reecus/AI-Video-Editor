@@ -25,7 +25,9 @@ Resolve import findings: [docs/resolve_notes.md](docs/resolve_notes.md).
   OTIO is not used for the timeline. Details: docs/resolve_notes.md §8.
 - Playback: timeline on the originals; DNxHR proxies from `vedit copies` attached in
   Resolve with *Proxy Media → Relink Proxy Media* (resolve_notes §10).
-- Status: milestones 0–2 done; next is 3 (transcription + subtitles), see roadmap.
+- Transcription: faster-whisper on the RTX 5060 (CUDA 12 DLLs from the `nvidia-*-cu12` pip wheels,
+  loaded by `vedit.transcribe`). Audio is decoded with FFmpeg, never PyAV (PyAV 19 breaks faster-whisper's decoder).
+- Status: milestones 0–2 done; 3 and 4 implemented (awaiting the Resolve import checks, resolve_notes §11–12); next is 5 (music/beats).
 
 ## Rules
 1. Never modify, move or delete original media: `input/` or any path in `cache/media_roots.txt`
@@ -39,13 +41,21 @@ Resolve import findings: [docs/resolve_notes.md](docs/resolve_notes.md).
 8. Ask before heavy renders, destructive actions or project changes.
 
 ## Commands
-- `python -m pip install -e .`: install the `vedit` package (once)
+- `python -m pip install -e .[transcribe,gpu]`: install the `vedit` package (once)
 - `python -m vedit probe <paths...|job.yaml>`: media properties (read-only)
 - `python -m vedit copies <job.yaml|paths...> [--profile proxy|edit] [--dry-run]`:
   DNxHR copies -> `cache/edit_copies/<profile>/<stem>.mov`. Heavy render: dry-run first,
   ask the user, then pass `--yes`.
 - `python -m vedit silence <job.yaml|paths...> [--format portrait] [--link copies] [--dry-run]`:
   silence cut -> `output/<name>/<name>_silence_vNNN.fcpxml` + `.json` report
-- `python scripts/make_test_media.py`: create synthetic test clips
+- `python -m vedit transcribe <job.yaml|paths...> [--model] [--language es] [--show]`: Whisper words,
+  cached in `cache/transcribe/`, readable copies in `transcripts/`
+- `python -m vedit subtitles <job.yaml|paths...> [silence options] [--captions word-highlight|box|clean|off] [--max-words N] [--dry-run]`:
+  silence cut + transcript -> `output/<name>/<name>_subs_vNNN.fcpxml` + `.srt` + `_captions.mov` (V2) + `.json`.
+  The caption layer is a render: dry-run first, ask the user, then pass `--yes`.
+- `python -m vedit zooms <job.yaml|paths...> [silence options] [--zooms subtle|punchy] [--emphasis auto|words|loudness|off] [--dry-run]`:
+  silence cut + rule-based zooms -> `output/<name>/<name>_zooms_vNNN.fcpxml` + `.json` (every zoom with its reason).
+  Uses cached transcripts only (never runs Whisper). `vedit subtitles --zooms ...` applies the same zooms.
+- `python scripts/make_test_media.py`: create synthetic test clips (+ Spanish TTS `speech_es.mp4` on Windows)
 - `python scripts/make_resolve_tests.py`: write milestone-0 FCPXML/OTIO/SRT to `output/resolve_tests/`
 - `python -m pytest`: run tests

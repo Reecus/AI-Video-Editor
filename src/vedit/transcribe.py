@@ -1,0 +1,275 @@
+"""Local speech transcription with word timestamps (faster-whisper).
+
+The original audio of each source is transcribed once and cached in
+cache/transcribe/, keyed by the file's content hash, audio stream, model,
+language and settings. Cuts never need a re-transcribe: words are re-timed
+onto the timeline afterwards (vedit.subtitles).
+
+Audio is decoded with FFmpeg (16 kHz mono float), not with faster-whisper's
+own decoder, so the audio stream can be chosen and times line up with the
+silence detection: word times are seconds from the first video frame.
+
+GPU: CTranslate2 4.x needs the CUDA 12 cuBLAS + cuDNN 9 DLLs. They come from
+the `nvidia-cublas-cu12` / `nvidia-cudnn-cu12` pip wheels (pip install -e .[gpu]),
+which are added to the DLL search path here. device="auto" falls back to the
+CPU (int8) if the GPU cannot be used.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import time
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+from vedit import cache, project
+from vedit.probe import MediaInfo
+from vedit.tools import ToolError, find_exe
+
+SAMPLE_RATE = 16000
+TRANSCRIBE_VERSION = 1  # bump when the cached format or decoding changes
+DEFAULT_MODEL = "large-v3-turbo"
+
+
+@dataclass(frozen=True)
+class TranscribeParams:
+    model: str = DEFAULT_MODEL
+    language: str | None = None  # None = detect
+    device: str = "auto"  # auto | cuda | cpu
+    compute_type: str | None = None  # default: int8_float16 on cuda, int8 on cpu
+    beam_size: int = 5
+    vad: bool = True  # skip non-speech with Silero VAD (fewer hallucinations)
+    prompt: str | None = None  # vocabulary hints: names, brands, jargon
+    audio_stream: int = 0
+
+    def cache_key(self, file_hash: str) -> str:
+        """Settings that change the result. Device / compute type do not (meaningfully)."""
+        s = json.dumps([TRANSCRIBE_VERSION, self.beam_size, self.vad, self.prompt], ensure_ascii=False)
+        tag = hashlib.sha1(s.encode()).hexdigest()[:8]
+        model = self.model.replace("/", "_").replace("\\", "_")
+        return f"{file_hash}_a{self.audio_stream}_{model}_{self.language or 'auto'}_{tag}"
+
+
+@dataclass
+class Word:
+    start: float  # seconds from the source's first video frame
+    end: float
+    text: str  # without the leading space Whisper adds
+    prob: float = 1.0
+    seg_end: bool = False  # last word of a Whisper segment (a phrase break); not cached
+
+
+@dataclass
+class Segment:
+    start: float
+    end: float
+    text: str
+    words: list[Word] = field(default_factory=list)
+
+
+@dataclass
+class Transcript:
+    source: str  # path of the transcribed file
+    hash: str
+    language: str
+    model: str
+    segments: list[Segment] = field(default_factory=list)
+    language_prob: float = 1.0
+    device: str = ""
+    seconds: float = 0.0  # how long transcription took (0 when cached)
+    cached: bool = False
+
+    @property
+    def words(self) -> list[Word]:
+        out = []
+        for s in self.segments:
+            for i, w in enumerate(s.words):
+                out.append(Word(w.start, w.end, w.text, w.prob, seg_end=i == len(s.words) - 1))
+        return out
+
+    def to_dict(self) -> dict:
+        d = asdict(self)
+        for s in d["segments"]:
+            s["words"] = [[w["start"], w["end"], w["text"], w["prob"]] for w in s["words"]]  # compact
+        d.pop("cached")
+        return d
+
+    @classmethod
+    def from_dict(cls, d: dict) -> Transcript:
+        d = dict(d)
+        d.pop("_v", None)
+        d.pop("params", None)
+        segs = [
+            Segment(s["start"], s["end"], s["text"], [Word(*w) for w in s["words"]])
+            for s in d.pop("segments", [])
+        ]
+        return cls(segments=segs, **d)
+
+
+# ---------------------------------------------------------------- audio
+
+
+def decode_audio(info: MediaInfo, audio_stream: int = 0):
+    """Mono 16 kHz float32 numpy array; sample 0 = the source's first video frame."""
+    import numpy as np
+
+    if not info.audio:
+        return np.zeros(0, dtype=np.float32)
+    if audio_stream >= len(info.audio):
+        raise ValueError(f"{info.name}: audio stream {audio_stream} requested, file has {len(info.audio)}")
+    cmd = [find_exe("ffmpeg"), "-hide_banner", "-nostdin", "-loglevel", "error",
+           "-i", info.path, "-map", f"0:a:{audio_stream}", "-vn", "-sn", "-dn",
+           # first sample at t=0 (pads if the audio starts late), same time base as silencedetect
+           "-af", "aresample=async=1:first_pts=0", "-ac", "1", "-ar", str(SAMPLE_RATE),
+           "-f", "f32le", "-"]
+    r = subprocess.run(cmd, capture_output=True)
+    if r.returncode != 0:
+        raise ToolError(f"ffmpeg could not decode the audio of {info.name}:\n"
+                        f"{r.stderr.decode('utf-8', 'replace')[-2000:]}")
+    audio = np.frombuffer(r.stdout, dtype=np.float32)
+    # silence.detect subtracts video_start the same way.
+    skip = int(round(info.video_start * SAMPLE_RATE))
+    if skip > 0:
+        audio = audio[skip:]
+    elif skip < 0:
+        audio = np.concatenate([np.zeros(-skip, dtype=np.float32), audio])
+    return audio
+
+
+# ---------------------------------------------------------------- model
+
+
+def _add_cuda_dlls() -> None:
+    """Make the CUDA 12 DLLs from the nvidia-* pip wheels findable (Windows)."""
+    if sys.platform != "win32" or getattr(_add_cuda_dlls, "done", False):
+        return
+    _add_cuda_dlls.done = True
+    try:
+        import nvidia  # namespace package from nvidia-cublas-cu12 / nvidia-cudnn-cu12
+    except ImportError:
+        return
+    for base in nvidia.__path__:
+        for sub in ("cublas", "cudnn", "cuda_nvrtc", "cuda_runtime"):
+            d = Path(base) / sub / "bin"
+            if d.is_dir():
+                os.add_dll_directory(str(d))
+                os.environ["PATH"] = str(d) + os.pathsep + os.environ.get("PATH", "")
+
+
+_MODELS: dict[tuple, object] = {}
+
+
+def load_model(model: str, device: str, compute_type: str | None):
+    try:
+        from faster_whisper import WhisperModel
+    except ImportError as e:
+        raise ToolError("faster-whisper is not installed: python -m pip install -e .[transcribe]") from e
+    if device == "cuda":
+        _add_cuda_dlls()
+    compute_type = compute_type or ("int8_float16" if device == "cuda" else "int8")
+    key = (model, device, compute_type)
+    if key not in _MODELS:
+        os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
+        _MODELS[key] = WhisperModel(model, device=device, compute_type=compute_type,
+                                    cpu_threads=max(1, (os.cpu_count() or 4) - 2))
+    return _MODELS[key]
+
+
+def _cuda_available() -> bool:
+    try:
+        import ctranslate2
+        return ctranslate2.get_cuda_device_count() > 0
+    except Exception:
+        return False
+
+
+def _run_whisper(audio, p: TranscribeParams, device: str, on_progress=None) -> tuple[list[Segment], object]:
+    fell_back = p.device == "auto" and device == "cpu"  # a GPU compute type would not fit the CPU
+    model = load_model(p.model, device, None if fell_back else p.compute_type)
+    total = len(audio) / SAMPLE_RATE
+    segments_iter, info = model.transcribe(
+        audio, language=p.language, beam_size=p.beam_size, word_timestamps=True,
+        vad_filter=p.vad, vad_parameters={"min_silence_duration_ms": 500} if p.vad else None,
+        initial_prompt=p.prompt, condition_on_previous_text=False,
+    )
+    out: list[Segment] = []
+    for s in segments_iter:
+        words = [Word(round(w.start, 3), round(w.end, 3), w.word.strip(), round(float(w.probability), 3))
+                 for w in (s.words or []) if w.word.strip()]
+        out.append(Segment(round(s.start, 3), round(s.end, 3), s.text.strip(), words))
+        if on_progress and total:
+            on_progress(min(1.0, s.end / total))
+    return out, info
+
+
+def transcribe(info: MediaInfo, p: TranscribeParams, use_cache: bool = True, on_progress=None) -> Transcript:
+    """Transcript of one source (cached by content hash + settings)."""
+    key = p.cache_key(info.hash)
+    if use_cache and (hit := cache.load("transcribe", key)) and hit.get("_v") == TRANSCRIBE_VERSION:
+        t = Transcript.from_dict(hit)
+        t.source, t.cached = info.path, True
+        return t
+
+    if not info.audio:
+        t = Transcript(info.path, info.hash, p.language or "", p.model)
+    else:
+        audio = decode_audio(info, p.audio_stream)
+        started = time.time()
+        device = p.device
+        if device == "auto":
+            device = "cuda" if _cuda_available() else "cpu"
+        try:
+            segs, winfo = _run_whisper(audio, p, device, on_progress)
+        except RuntimeError as e:
+            if p.device != "auto" or device != "cuda":
+                raise ToolError(f"transcription failed on {device}: {e}") from e
+            print(f"\n  ! GPU transcription failed ({e}); retrying on the CPU", flush=True)
+            device = "cpu"
+            segs, winfo = _run_whisper(audio, p, device, on_progress)
+        t = Transcript(info.path, info.hash, winfo.language, p.model, segs,
+                       language_prob=round(float(winfo.language_probability), 3),
+                       device=device, seconds=round(time.time() - started, 1))
+    cache.save("transcribe", key, {"_v": TRANSCRIBE_VERSION, "params": asdict(p), **t.to_dict()})
+    return t
+
+
+def cached(info: MediaInfo, p: TranscribeParams) -> Transcript | None:
+    """A transcript from the cache only, never running Whisper.
+
+    Exact settings first; otherwise the newest transcript of the same file and
+    audio stream (e.g. made with another model or an explicit language).
+    """
+    folder = project.project_dir("cache") / "transcribe"
+    exact = folder / f"{p.cache_key(info.hash)}.json"
+    candidates = [exact] if exact.exists() else []
+    candidates += sorted(folder.glob(f"{info.hash}_a{p.audio_stream}_*.json"),
+                         key=lambda f: f.stat().st_mtime, reverse=True)
+    for f in candidates:
+        hit = cache.load("transcribe", f.stem)
+        if hit and hit.get("_v") == TRANSCRIBE_VERSION:
+            t = Transcript.from_dict(hit)
+            t.source, t.cached = info.path, True
+            return t
+    return None
+
+
+# ---------------------------------------------------------------- source-time files
+
+
+def srt_time(seconds: float) -> str:
+    ms = max(0, int(round(seconds * 1000)))
+    h, ms = divmod(ms, 3_600_000)
+    m, ms = divmod(ms, 60_000)
+    s, ms = divmod(ms, 1000)
+    return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
+
+
+def source_srt(t: Transcript) -> str:
+    """Segment-level SRT in source time (for reading / searching the raw take)."""
+    blocks = [f"{i}\n{srt_time(s.start)} --> {srt_time(s.end)}\n{s.text}\n"
+              for i, s in enumerate((s for s in t.segments if s.text), 1)]
+    return "\n".join(blocks)

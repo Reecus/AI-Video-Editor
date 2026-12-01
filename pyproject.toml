@@ -7,10 +7,14 @@ name = "vedit"
 version = "0.1.0"
 description = "AI-assisted pre-editing: raw footage + job file -> editable DaVinci Resolve timeline"
 requires-python = ">=3.12"
-dependencies = ["pyyaml>=6", "pydantic>=2"]
+dependencies = ["pyyaml>=6", "pydantic>=2", "pillow>=10"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
+# milestone 3: local Whisper. Audio is decoded with FFmpeg, so PyAV's version does not matter.
+transcribe = ["faster-whisper>=1.2", "numpy"]
+# CUDA 12 runtime for CTranslate2 on NVIDIA GPUs (Windows/Linux); not needed for CPU.
+gpu = ["nvidia-cublas-cu12", "nvidia-cudnn-cu12>=9,<10"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

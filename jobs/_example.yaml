@@ -27,8 +27,8 @@ language: es
 
 style:
   pace: normal                        # relaxed | normal | fast  (silence preset)
-  zooms: subtle
-  captions: word-highlight
+  zooms: subtle                       # off | subtle | punchy  (vedit zooms / subtitles)
+  captions: word-highlight            # caption layer: word-highlight | box | clean | off (SRT is always made)
   music_sync: cuts-on-beat
 
 silence:                              # optional overrides of the pace preset
@@ -42,6 +42,36 @@ edit_copies:                          # vedit copies (DNxHR, for smooth playback
   profile: proxy                      # proxy: small, <=1080p, attach with Relink Proxy Media
                                       # edit: full res (HQX for 10-bit sources), large
   link: original                      # timeline points at: original | copies
+
+transcribe:                           # vedit transcribe / subtitles (local Whisper, cached per file)
+  model: large-v3-turbo               # tiny | small | medium | large-v3 | large-v3-turbo
+  # device: auto                      # auto (GPU, falls back to CPU) | cuda | cpu
+  # prompt: "DaVinci Resolve, Tokio"  # vocabulary hints: names, brands, jargon
+  # audio_stream: 1                   # default: silence.audio_stream
+
+captions:                             # optional overrides of the style.captions preset
+  # font: ariblk.ttf                  # Windows/user fonts, assets/fonts/, or a path
+  # size: 74                          # px for a 1080 px short side
+  # uppercase: true
+  # color: "#FFFFFF"
+  # highlight: color                  # color | box | none
+  # highlight_color: "#FFD400"
+  # position: 0.70                    # vertical centre (fraction of height)
+  # max_words: 5                      # words per caption on screen
+  # max_lines: 2
+  # srt_max_chars: 32                 # SRT line length (default by format)
+
+zooms:                                # optional overrides of the style.zooms preset
+  # every: 3                          # punch-in every Nth cut (0 = off); alternates framing on jump cuts
+  # punch: 1.08                       # scale of those punch-ins
+  # emphasis: auto                    # auto (stressed words if transcribed, else loudness) | words | loudness | off
+  # emphasis_style: push              # push (keyframed ramp) | cut (split clip, hard punch-in)
+  # emphasis_scale: 1.08
+  # emphasis_db: 6                    # how much louder than the speech around it a word must be
+  # emphasis_gap: 8                   # s between emphasis zooms
+  # hold: 3                           # s, longest an emphasis zoom is held (ends at the phrase end)
+  # push_to: 1.04                     # slow push-in on long clips (1 = off)
+  # push_min: 6                       # s, clip length that gets the slow push
 
 brief: >
   Short for Instagram about X. Strong hook in the first 3 s, cut tangents,

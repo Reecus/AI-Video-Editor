@@ -48,3 +48,12 @@ def ffmpeg_stderr(args: list[str]) -> str:
     if r.returncode != 0:
         raise ToolError(f"ffmpeg failed: {' '.join(args)}\n{r.stderr[-2000:]}")
     return r.stderr
+
+
+def ffmpeg_stdout(args: list[str]) -> str:
+    """Run ffmpeg (analysis only) and return what it prints on stdout (e.g. filter metadata)."""
+    cmd = [find_exe("ffmpeg"), "-hide_banner", "-nostats", "-nostdin", "-loglevel", "error", *args]
+    r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if r.returncode != 0:
+        raise ToolError(f"ffmpeg failed: {' '.join(args)}\n{r.stderr[-2000:]}")
+    return r.stdout

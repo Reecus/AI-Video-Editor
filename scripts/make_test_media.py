@@ -13,6 +13,8 @@ Output goes to tests/media/ (git-ignored, re-creatable at any time):
   logo.png               600x600 RGBA with transparent background
   overlay_prores4444.mov 1080x1920, 5 s, ProRes 4444 with alpha
   overlay_png.mov        1080x1920, 5 s, PNG-in-MOV with alpha
+  speech_es.mp4          1080x1920, 30 fps, Spanish TTS speech with pauses (milestone 3).
+                         Windows only (System.Speech voice "Helena"/any es-* voice); skipped elsewhere.
 
 The "speech" audio is a tone that is on for 4 s and off for 2 s, so the same
 clips can be reused later to test silence detection.
@@ -121,6 +123,56 @@ def jobs(out: Path) -> list[tuple[str, list[str]]]:
     ]
 
 
+SPEECH_SSML = """<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="es-ES">
+Hola a todos, bienvenidos al canal. <break time="1500ms"/>
+Hoy vamos a probar los subtítulos automáticos. <break time="1500ms"/>
+¿Funciona bien la transcripción? <break time="1200ms"/>
+Muchas gracias y nos vemos mañana.
+</speak>"""
+
+SPEECH_WORDS = ["hola", "bienvenidos", "subtítulos", "transcripción", "gracias", "mañana"]
+
+
+def make_speech(out: Path, ffmpeg: str, force: bool) -> None:
+    """speech_es.mp4: Spanish TTS (Windows SAPI) over a burned-in test video."""
+    target = out / "speech_es.mp4"
+    if target.exists() and not force:
+        print("skip  speech_es.mp4 (exists, use --force to re-create)")
+        return
+    if os.name != "nt":
+        print("skip  speech_es.mp4 (needs Windows System.Speech)")
+        return
+    wav = out / "speech_es_tts.wav"
+    ssml = out / "speech_es.ssml"
+    ssml.write_text(SPEECH_SSML, encoding="utf-8")
+    ps = (
+        "Add-Type -AssemblyName System.Speech;"
+        "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer;"
+        "$v = $s.GetInstalledVoices() | ? { $_.VoiceInfo.Culture.Name -like 'es-*' } | select -First 1;"
+        "if (-not $v) { exit 3 };"
+        "$s.SelectVoice($v.VoiceInfo.Name);"
+        f"$s.SetOutputToWaveFile('{wav}');"
+        f"$s.SpeakSsml([IO.File]::ReadAllText('{ssml}'));"
+        "$s.Dispose()"
+    )
+    r = subprocess.run(["powershell", "-NoProfile", "-Command", ps])
+    ssml.unlink(missing_ok=True)
+    if r.returncode != 0 or not wav.exists():
+        print("skip  speech_es.mp4 (no Spanish System.Speech voice installed)")
+        return
+    print("make  speech_es.mp4")
+    # 1 s of silence before the speech, so word times are not at 0.
+    subprocess.run([
+        ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+        "-i", str(wav), "-f", "lavfi", "-i", f"testsrc2=s=1080x1920:r={FPS},{burn_in('SPEECH', 110)}",
+        "-filter_complex", "[0:a]adelay=1000:all=1,apad=pad_dur=1,aresample=48000[a]",
+        "-map", "1:v", "-map", "[a]", "-shortest",
+        "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p", "-g", str(FPS),
+        "-c:a", "aac", "-b:a", "192k", str(target),
+    ], check=True)
+    wav.unlink(missing_ok=True)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", default=str(ROOT / "tests" / "media"))
@@ -141,6 +193,7 @@ def main() -> None:
         cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y", *ff_args, str(target)]
         print(f"make  {name}")
         subprocess.run(cmd, check=True)
+    make_speech(out, ffmpeg, args.force)
     print(f"done -> {out}")
 
 

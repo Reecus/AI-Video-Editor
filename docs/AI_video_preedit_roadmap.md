@@ -266,7 +266,7 @@ Details: docs/resolve_notes.md §9.
   the timeline point at the copies; it never renders them itself.
 Details: docs/resolve_notes.md §10.
 
-### 3. Transcription + subtitles (2–4 days) ← next
+### 3. Transcription + subtitles (2–4 days)
 
 Starting point (2026-11-30):
 - Hardware: Ryzen 7 5700X (16 threads), 32 GB RAM, **RTX 5060 8 GB**
@@ -294,6 +294,28 @@ Starting point (2026-11-30):
 
 **Done when:** subtitles are in sync after cuts, in both forms.
 
+**Status: implemented (2026-11-30), waiting for the Resolve import check**
+(docs/resolve_notes.md §11).
+- `python -m vedit transcribe <job|paths>`: faster-whisper `large-v3-turbo`
+  on the GPU (int8_float16), CPU fallback. Works on Python 3.14 (ctranslate2
+  4.9.1 wheels); the CUDA 12 cuBLAS/cuDNN DLLs come from the `nvidia-*-cu12`
+  pip wheels (system CUDA is 13.3). Audio is decoded with FFmpeg (PyAV 19
+  breaks faster-whisper's own decoder). dia93: ~47x realtime once loaded.
+  Cached in `cache/transcribe/` (hash + model + language + settings);
+  readable source-time JSON/SRT in `transcripts/`.
+- `python -m vedit subtitles <job|paths>`: the same silence cut, words
+  re-timed through the V1 clips of the timeline model (so re-ordered plans
+  work later), then:
+  - `<name>_subs_vNNN.srt`: timeline-relative, phrase-based cues
+  - `<name>_subs_vNNN_captions.mov`: ProRes 4444 caption layer on V2, word
+    highlight, presets `word-highlight` / `box` / `clean` (job `captions:`
+    overrides). Rendered at ~2x realtime, ~22 Mbps. Asks before rendering.
+  - the FCPXML with V1 cuts + V2 caption layer, and a JSON report with the
+    cues, low-confidence words, and **words that fell into removed silences**
+    (dia93: "19" in "fueron 19 minutos"; a hint to raise padding).
+- Not yet: Whisper segment IDs for the LLM digest (milestone 6), a pop/scale
+  animation on the active word (milestone 9).
+
 ### 4. Zooms (2–3 days)
 
 - Rule-based zoom placement: every Nth cut, stressed words, loudness
@@ -301,6 +323,31 @@ Starting point (2026-11-30):
 - Presets: `subtle`, `punchy`.
 - Uses whichever method passed the milestone 0 test: fixed-scale
   punch-ins, keyframes, or rendered zoom segments.
+
+**Status: implemented (2026-12-01), waiting for the Resolve import check**
+(docs/resolve_notes.md §12).
+- `python -m vedit zooms <job|paths>` (silence cut + zooms) and
+  `vedit subtitles --zooms subtle|punchy` (same zooms, with subtitles).
+  Job: `style.zooms` picks the preset, a `zooms:` section overrides it.
+- Three rules on the V1 clips, at most one per clip, in this order:
+  1. **Emphasis:** stressed words (peak level ≥ N dB above the words within
+     ±10 s, bonus for "!" and numbers, filler words skipped), or loudness
+     peaks when no transcript is cached. The zoom lands 2 frames before the
+     word and holds to the phrase end (max `hold`). Style `cut` splits the
+     clip (hard punch-in on the continuous shot, then back); `push` ramps
+     with keyframes. At most one per clip, `emphasis_gap` apart.
+  2. **Every Nth cut:** fixed punch-in, so jump cuts alternate framing.
+  3. **Slow push** on long clips with no other zoom.
+- Presets: `subtle` (push 1.08, every 3rd cut 1.08, slow push 1.04 on 6 s+)
+  and `punchy` (cut 1.3, every 2nd cut 1.15, slow push 1.08 on 4 s+).
+- Loudness: 50 ms RMS envelope from FFmpeg `astats` (no numpy), cached in
+  `cache/loudness/`. `vedit zooms` only reads cached transcripts, so it
+  never starts Whisper. Splits keep source frames contiguous: subtitles and
+  drag-to-extend handles are unaffected. Existing zooms on a clip are kept
+  (for LLM plans later). Warns when a zoom enlarges a source past its own
+  pixels (e.g. 1080p footage on a 1080p timeline).
+- dia93 (word-based, punchy): 'fueron' (19 minutos), 'pude', 'tengo', '100'.
+  The loudness-only fallback picks nearly the same moments.
 
 ### 5. Music: beats + sync (2–4 days)
 
@@ -428,6 +475,8 @@ AI-Video-Editor/
 - Typical footage (talking-head, vlog, gameplay, interviews) and
   languages (Spanish only?). Known so far: DJI 4K talking/exercise clips
   in Spanish.
+- Backlog from milestone 3: speech cut by the silence step is only reported
+  (dropped words), not prevented; could use word timings to protect speech.
 - Backlog from milestone 1: tiny clips left by breaths/clicks between two
   pauses (merge near silences); untested phone rotation and long takes.
 

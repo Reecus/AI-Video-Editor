@@ -73,11 +73,58 @@ class EditCopies(BaseModel):
     link: Literal["original", "copies"] = "original"  # what the exported timeline points at
 
 
+class TranscribeSettings(BaseModel):
+    """Local Whisper transcription (see vedit.transcribe). Language comes from the job's `language`."""
+    model_config = ConfigDict(extra="forbid")
+    model: str = "large-v3-turbo"  # tiny | base | small | medium | large-v3 | large-v3-turbo | path
+    device: Literal["auto", "cuda", "cpu"] = "auto"
+    compute_type: str | None = None  # default: int8_float16 on GPU, int8 on CPU
+    beam_size: int = Field(5, ge=1, le=10)
+    vad: bool = True  # skip non-speech (fewer hallucinated words)
+    prompt: str | None = None  # vocabulary hints: names, brands, jargon
+    audio_stream: int | None = Field(None, ge=0)  # default: silence.audio_stream
+
+
+class CaptionSettings(BaseModel):
+    """Overrides for the caption preset chosen in style.captions (see vedit.captions)."""
+    model_config = ConfigDict(extra="forbid")
+    font: str | None = None
+    size: int | None = Field(None, gt=0)
+    uppercase: bool | None = None
+    color: str | None = None
+    highlight: Literal["color", "box", "none"] | None = None
+    highlight_color: str | None = None
+    highlight_text: str | None = None
+    stroke: int | None = Field(None, ge=0)
+    stroke_color: str | None = None
+    position: float | None = Field(None, gt=0, lt=1)
+    max_width: float | None = Field(None, gt=0, le=1)
+    max_lines: int | None = Field(None, ge=1, le=4)
+    max_words: int | None = Field(None, ge=1)  # words per cue; when set, applies to the SRT too (1 = word by word)
+    srt_max_chars: int | None = Field(None, ge=10)  # SRT line length (default by format)
+
+
+class ZoomSettings(BaseModel):
+    """Overrides for the zoom preset chosen in style.zooms (see vedit.zooms)."""
+    model_config = ConfigDict(extra="forbid")
+    punch: float | None = Field(None, ge=1, le=2)  # fixed scale for the every-Nth-cut rule
+    every: int | None = Field(None, ge=0)  # punch-in every Nth clip (0 = off)
+    emphasis: Literal["auto", "words", "loudness", "off"] | None = None
+    emphasis_style: Literal["cut", "push"] | None = None
+    emphasis_scale: float | None = Field(None, ge=1, le=2)
+    emphasis_db: float | None = Field(None, ge=0)  # how much louder than the speech around it
+    emphasis_gap: float | None = Field(None, gt=0)  # s between emphasis zooms
+    hold: float | None = Field(None, gt=0)  # s, longest emphasis zoom
+    ramp: float | None = Field(None, gt=0)  # s, push-style ramp
+    push_to: float | None = Field(None, ge=1, le=2)  # slow push on long clips (1 = off)
+    push_min: float | None = Field(None, gt=0)  # s, clip length that gets the slow push
+
+
 class Style(BaseModel):
     model_config = ConfigDict(extra="allow")  # later milestones add keys
     pace: Literal["relaxed", "normal", "fast"] = "normal"
-    zooms: str = "off"
-    captions: str = "off"
+    zooms: str = "off"  # off | subtle | punchy
+    captions: str = "word-highlight"  # caption layer preset: word-highlight | box | clean | off
     music_sync: str = "off"
 
 
@@ -95,6 +142,9 @@ class Job(BaseModel):
     style: Style = Field(default_factory=Style)
     silence: SilenceSettings = Field(default_factory=SilenceSettings)
     edit_copies: EditCopies = Field(default_factory=EditCopies)
+    transcribe: TranscribeSettings = Field(default_factory=TranscribeSettings)
+    captions: CaptionSettings = Field(default_factory=CaptionSettings)
+    zooms: ZoomSettings = Field(default_factory=ZoomSettings)
     brief: str | None = None
 
     @field_validator("sources", mode="before")
@@ -102,7 +152,7 @@ class Job(BaseModel):
     def _src(cls, v):
         return _as_list(v)
 
-    @field_validator("assets", "style", "silence", "edit_copies", mode="before")
+    @field_validator("assets", "style", "silence", "edit_copies", "transcribe", "captions", "zooms", mode="before")
     @classmethod
     def _empty_section(cls, v):
         return {} if v is None else v  # a section with every key commented out

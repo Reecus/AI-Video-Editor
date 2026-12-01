@@ -227,7 +227,62 @@ python -m vedit silence "<footage folder>" --name m2 --link copies
 attached with Relink Proxy Media*. Linking the timeline to copies
 (`--link copies`) stays as the fallback.
 
-## Environment notes
+## 11. Milestone 3: subtitles + caption layer
+
+```powershell
+python -m vedit subtitles "E:/Proyectos/Ejercicio/Dias 91 a 120/Dia 93" --name dia93 --language es --dry-run
+python -m vedit subtitles "E:/Proyectos/Ejercicio/Dias 91 a 120/Dia 93" --name dia93 --language es   # asks before rendering
+# -> output/dia93/dia93_subs_v001.fcpxml / .srt / _captions.mov / .json
+```
+
+Import: *File → Import → Timeline…* the `.fcpxml` (same settings as §3b),
+then *File → Import → Subtitle…* the `.srt` (or drag it from the Media Pool
+onto the timeline).
+
+**Placing the SRT (2026-11-30, user report):** dragging the subtitle clip onto
+the timeline seems to put the *first cue* at the drop point (the empty time
+before it is not kept). The milestone-0 SRT started at 0.2 s, so this was not
+noticed then. vedit now prints the drop timecode (e.g. `01:00:08:17`), stores
+it in the report (`srt_drop_at`), and puts a marker "SRT: drop subtitles here"
+on the timeline at that frame: drag the subtitle clip so its start snaps to it.
+
+| # | Check                                                                 | Result | Notes |
+|---|-----------------------------------------------------------------------|--------|-------|
+| 1 | Caption layer on V2 from the first frame, whole timeline, transparent |        |       |
+| 2 | Highlighted word changes in sync with speech, also after jump cuts    |        |       |
+| 3 | SRT on a subtitle track, cues in sync with the cut (not the raw take) |        | timeline starts at 01:00:00:00 |
+| 4 | Accents / ñ / ¿ correct in both                                       |        |       |
+| 5 | Caption text size and position look right (landscape and portrait)  |        | try `--format portrait` |
+| 7 | FCPXML marker "SRT: drop subtitles here" imported at the first cue    |        | clip marker or timeline marker? |
+| 8 | SRT dropped at that marker: all cues in sync                          |        |       |
+| 6 | Report's dropped words: really cut speech? (dia93: "19" at 0:12.6 of 0056) |   |       |
+
+## 12. Milestone 4: zooms
+
+```powershell
+python -m vedit zooms "E:/Proyectos/Ejercicio/Dias 91 a 120/Dia 93" --name dia93 --language es --zooms punchy
+python -m vedit zooms "E:/Proyectos/Ejercicio/Dias 91 a 120/Dia 93" --name dia93 --language es --zooms subtle
+# -> output/dia93/dia93_zooms_v001.fcpxml (punchy) / _v002.fcpxml (subtle) + .json (every zoom and its reason)
+```
+
+Import with the §3b settings (*Use sizing information* **on**: the zooms are
+sizing). Times below are on the timeline from its start (01:00:00:00 in Resolve).
+
+v001 (punchy): slow push 1.0 → 1.08 on clip 1 (0:00–0:08.5), punch-ins 1.15 at
+0:08.48, 0:20.15, 0:47.81, 0:50.75; emphasis cuts 1.3 at 0:25.06 'fueron',
+0:30.26 'pude', 0:43.08 'tengo', 0:49.05 '100' (clips named `..._z`, then `..._r` back to 1.0).
+v002 (subtle): keyframed emphasis 1.0 → 1.08 → 1.0 at 0:26.39 'pude' and 0:49.05 '100'.
+
+| # | Check                                                                 | Result | Notes |
+|---|-----------------------------------------------------------------------|--------|-------|
+| 1 | Imports; 18 clips on V1 (v001), no gaps, audio continuous over the `_z`/`_r` splits |  |  |
+| 2 | Punch-in clips: Inspector → Zoom 1.15, centred                        |        |       |
+| 3 | Emphasis `_z` clips: Zoom 1.3, the zoom lands on the word (not late, not early) |  |  |
+| 4 | Slow push / subtle emphasis: keyframes present, animates smoothly (no ease surprises) |  |  |
+| 5 | 4K source on the 1080p timeline: zoomed shots stay sharp              |        |       |
+| 6 | Taste: amount and rhythm of zooms OK for `punchy` / `subtle`?         |        | tune presets in vedit/zooms.py |
+
+
 
 - FFmpeg 9.1 installed with `winget install Gyan.FFmpeg`. Open a new terminal
   to get it on PATH. The scripts also find it in the winget folder.

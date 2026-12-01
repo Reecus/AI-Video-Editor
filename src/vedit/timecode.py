@@ -62,6 +62,18 @@ def tc_to_frames(tc: str, fps: Fraction) -> int:
     return frames
 
 
+def frames_to_tc(frames: int, fps: Fraction, start_hours: int = 0) -> str:
+    """Timeline frame -> non-drop timecode 'HH:MM:SS:FF', as Resolve shows an NDF timeline.
+
+    start_hours=1 gives Resolve's default timeline start (01:00:00:00).
+    """
+    nominal = round(fps)
+    total = start_hours * 3600 * nominal + frames
+    f = total % nominal
+    s = total // nominal
+    return f"{s // 3600:02d}:{s // 60 % 60:02d}:{s % 60:02d}:{f:02d}"
+
+
 def fmt_hms(seconds: float) -> str:
     seconds = float(seconds)
     m, s = divmod(seconds, 60)

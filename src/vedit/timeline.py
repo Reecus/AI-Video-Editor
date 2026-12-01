@@ -49,6 +49,7 @@ class Timeline:
     width: int
     height: int
     clips: list[Clip] = field(default_factory=list)
+    markers: list[tuple[int, str]] = field(default_factory=list)  # (timeline frame, note)
 
     def track(self, name: str) -> list[Clip]:
         return sorted((c for c in self.clips if c.track == name), key=lambda c: c.rec_in)
@@ -82,7 +83,26 @@ class Timeline:
                             f"outside media ({c.media.frames} frames)"
                         )
                 prev = c
+        for frame, note in self.markers:
+            if not 0 <= frame < max(self.duration, 1):
+                errors.append(f"marker {note!r} at frame {frame} is outside the timeline")
         return errors
+
+
+def split_clip(c: Clip, at: int, fps: Fraction, names: tuple[str, str] | None = None) -> tuple[Clip, Clip]:
+    """Split a clip at timeline frame `at` into two contiguous clips (same source, no gap).
+
+    Effects are not copied; the caller sets the zoom of each part.
+    """
+    if not c.rec_in < at < c.rec_out:
+        raise ValueError(f"split point {at} is not inside {c.name} ({c.rec_in}-{c.rec_out})")
+    k = at - c.rec_in
+    rate = c.media.frame_rate
+    src_k = k if rate is None or rate == fps else round(Fraction(k) * rate / fps)
+    a_name, b_name = names or (c.name, c.name)
+    a = Clip(c.media, c.track, c.rec_in, k, c.src_in, a_name, volume_db=c.volume_db, role=c.role)
+    b = Clip(c.media, c.track, at, c.duration - k, c.src_in + src_k, b_name, volume_db=c.volume_db, role=c.role)
+    return a, b
 
 
 def from_keep_ranges(
