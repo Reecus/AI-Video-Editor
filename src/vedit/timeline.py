@@ -28,6 +28,7 @@ class Clip:
     scale: float | None = None  # fixed punch-in, e.g. 1.15
     scale_keys: list[tuple[int, float]] = field(default_factory=list)  # (timeline frame offset in clip, scale)
     volume_db: float | None = None
+    volume_keys: list[tuple[int, float]] = field(default_factory=list)  # (timeline frame offset in clip, dB)
     role: str | None = None  # FCPXML audio role for audio-only clips (music, effects)
 
     @property

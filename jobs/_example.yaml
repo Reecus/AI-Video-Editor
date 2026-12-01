@@ -29,7 +29,7 @@ style:
   pace: normal                        # relaxed | normal | fast  (silence preset)
   zooms: subtle                       # off | subtle | punchy  (vedit zooms / subtitles)
   captions: word-highlight            # caption layer: word-highlight | box | clean | off (SRT is always made)
-  music_sync: cuts-on-beat
+  music_sync: cuts-on-beat            # off | cuts-on-beat | cuts-on-bar (music from assets.music)
 
 silence:                              # optional overrides of the pace preset
   # threshold_db: -35                 # below this level counts as silence (dBFS)
@@ -72,6 +72,17 @@ zooms:                                # optional overrides of the style.zooms pr
   # hold: 3                           # s, longest an emphasis zoom is held (ends at the phrase end)
   # push_to: 1.04                     # slow push-in on long clips (1 = off)
   # push_min: 6                       # s, clip length that gets the slow push
+
+music:                                # music track (assets.music) and beat sync (vedit music / zooms / subtitles)
+  # track: 0                          # which file of assets.music
+  # start: 0                          # seconds into the track, or first-beat | first-bar
+  # volume_db: -18                    # level under speech
+  # gap_db: -8                        # level in pauses (ducking, needs a transcript)
+  # ducking: true
+  # min_gap: 1.5                      # s of no speech before the music comes up
+  # fade_out: 1.5                     # s, when the track is cut before its end
+  # max_extend: 0.4                   # s a cut may move later to reach a beat
+  # max_trim: 0.1                     # s a cut may move earlier (never into speech)
 
 brief: >
   Short for Instagram about X. Strong hook in the first 3 s, cut tangents,

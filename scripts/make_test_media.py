@@ -10,6 +10,7 @@ Output goes to tests/media/ (git-ignored, re-creatable at any time):
   clip_B_landscape.mp4   1920x1080, 30 fps, 45 s, H.264 + stereo tones
   broll.mp4              1920x1080, 30 fps, 10 s, no audio
   music_120bpm.wav       30 s, 48 kHz stereo, kick on every beat (0.5 s)
+  music_100bpm_long.wav  75 s, 100 BPM (beat 0.6 s), accent every 4 beats (milestone 5)
   logo.png               600x600 RGBA with transparent background
   overlay_prores4444.mov 1080x1920, 5 s, ProRes 4444 with alpha
   overlay_png.mov        1080x1920, 5 s, PNG-in-MOV with alpha
@@ -102,6 +103,14 @@ def jobs(out: Path) -> list[tuple[str, list[str]]]:
              "0.7*sin(2*PI*55*t)*exp(-14*mod(t\\,0.5))"
              "+0.3*sin(2*PI*1800*t)*exp(-60*mod(t\\,2))':s=48000:d=30",
              "-c:a", "pcm_s16le"],
+        ),
+        (
+            # milestone 5: longer, other tempo (beat 0.6 s), bar accent (hi click) every 2.4 s
+            "music_100bpm_long.wav",
+            ["-f", "lavfi", "-i",
+             "aevalsrc=exprs='0.7*sin(2*PI*55*t)*exp(-12*mod(t\\,0.6))"
+             "+0.3*sin(2*PI*1800*t)*exp(-60*mod(t\\,2.4))':s=48000:d=75",
+             "-ac", "2", "-c:a", "pcm_s16le"],
         ),
         (
             "logo.png",

@@ -273,14 +273,48 @@ v001 (punchy): slow push 1.0 → 1.08 on clip 1 (0:00–0:08.5), punch-ins 1.15 
 0:30.26 'pude', 0:43.08 'tengo', 0:49.05 '100' (clips named `..._z`, then `..._r` back to 1.0).
 v002 (subtle): keyframed emphasis 1.0 → 1.08 → 1.0 at 0:26.39 'pude' and 0:49.05 '100'.
 
+> **Tested 2026-12-01:** both timelines imported; user result: "I really liked
+> it!" Rows not checked one by one. **Milestone 4 closed 2026-12-01.**
+
 | # | Check                                                                 | Result | Notes |
 |---|-----------------------------------------------------------------------|--------|-------|
-| 1 | Imports; 18 clips on V1 (v001), no gaps, audio continuous over the `_z`/`_r` splits |  |  |
+| 1 | Imports; 18 clips on V1 (v001), no gaps, audio continuous over the `_z`/`_r` splits | ✅ (overall) |  |
 | 2 | Punch-in clips: Inspector → Zoom 1.15, centred                        |        |       |
 | 3 | Emphasis `_z` clips: Zoom 1.3, the zoom lands on the word (not late, not early) |  |  |
 | 4 | Slow push / subtle emphasis: keyframes present, animates smoothly (no ease surprises) |  |  |
 | 5 | 4K source on the 1080p timeline: zoomed shots stay sharp              |        |       |
-| 6 | Taste: amount and rhythm of zooms OK for `punchy` / `subtle`?         |        | tune presets in vedit/zooms.py |
+| 6 | Taste: amount and rhythm of zooms OK for `punchy` / `subtle`?         | ✅     | "I really liked it" |
+
+## 13. Milestone 5: music, cuts on beats, ducking
+
+```powershell
+python scripts/make_test_media.py   # adds tests/media/music_100bpm_long.wav (75 s, 100 BPM, accent every 4 beats)
+python -m vedit music "E:/Proyectos/Ejercicio/Dias 91 a 120/Dia 93" --name dia93 --language es --music tests/media/music_100bpm_long.wav --zooms subtle
+# -> output/dia93/dia93_music_v001.fcpxml + .json (beat moves, music placement)
+```
+
+Import with the §3b settings. The test track is a kick every 0.6 s with a
+high click on every 4th beat, so cuts on beats are easy to hear and see in
+the A2 waveform.
+
+Expected: music on A2 from 0:00 to the end (52.6 s), -8 dB at the start
+(no speech until 8.4 s), -18 dB under speech, back up in the long pauses
+(16.5–21.8 s, 25.4–27.3 s, 40.1–42.0 s, 46.7–49.4 s), fade out over the last
+1.5 s. Cuts on a beat (timeline time): 8.41, 18.59, 20.99, 26.39, 42.01,
+47.98, 49.18, 50.98 s. Not moved: 20.09, 20.52 (breath clips), 45.15.
+
+| # | Check                                                                 | Result | Notes |
+|---|-----------------------------------------------------------------------|--------|-------|
+| 1 | Imports; music on its own audio track (A2), media online              |        |       |
+| 2 | **Volume keyframes** on the music clip survive (Inspector / clip volume curve shows ramps) |  | unknown so far: if lost, the level is the first key (-8 dB) |
+| 3 | Ducking sounds right: music down under speech, up in the pauses, no pumping |  |  |
+| 4 | Fade out at the end                                                   |        |       |
+| 5 | Cuts land on kicks (scrub: cut frame = start of a kick in the A2 waveform) |    |       |
+| 6 | Moved cuts: no speech clipped at the end of a clip, no odd extra pause |       | moves are -2..+6 frames |
+| 7 | Zooms and the rest still right after the ripple                       |        |       |
+
+If row 2 fails: fallback is a fixed level (`music: {ducking: false}`) or
+splitting the music clip per level; decide after the test.
 
 
 

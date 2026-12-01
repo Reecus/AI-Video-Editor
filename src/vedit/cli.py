@@ -6,6 +6,8 @@
   transcribe JOB.yaml | PATH...    local Whisper transcripts (cached) -> transcripts/
   subtitles  JOB.yaml | PATH...    silence cut + SRT + styled caption layer (V2) -> output/<name>/
   zooms      JOB.yaml | PATH...    silence cut + rule-based zooms (punch-ins, emphasis, slow push) -> output/<name>/
+  music      JOB.yaml | PATH...    silence cut + cuts moved onto the music's beats + music on A2 -> output/<name>/
+  beats      MUSIC...              tempo and beat grid of music files (cached)
 
 PATH can be a file, a folder (its media files, natural order) or a glob
 pattern such as "D:/Footage/**/*.mp4". Media can live on any drive.
@@ -25,6 +27,8 @@ from vedit import __version__, captions, copies, media, project
 from vedit import subtitles as subs
 from vedit import transcribe as tr
 from vedit import zooms as zm
+from vedit import beats as bt
+from vedit import music as mu
 from vedit import job as jobmod
 from vedit import silence as sil
 from vedit.exporters import fcpxml
@@ -393,9 +397,7 @@ def cmd_subtitles(args: argparse.Namespace) -> int:
 
     # Words follow the V1 clips (which may point at edit copies) back to the original's transcript.
     words_by_source = {link.path: transcripts[m.path].words for m, link in zip(cut.infos, cut.linked)}
-    words, dropped = subs.retime(tl, words_by_source)
-    zoom_style = _zoom_style(job, args)
-    zreport = _apply_zooms(cut, zoom_style, words, args) if zoom_style != "off" else None
+    words, dropped, arranged = _arrange(cut, args, words_by_source)
 
     if args.max_words:
         job.captions.max_words = args.max_words
@@ -475,7 +477,7 @@ def cmd_subtitles(args: argparse.Namespace) -> int:
     report["cues"] = [{"start": c.start, "end": c.end, "text": c.text} for c in srt_cues]
     report["low_confidence"] = [{"frame": w.start, "text": w.text, "prob": w.prob} for w in low]
     report["dropped_words"] = [asdict(d) for d in dropped]
-    report["zooms"] = zreport
+    report.update(arranged)
     project.write_new(srt_path, subs.to_srt(srt_cues, fps))
     project.write_new(xml_path, text)
     project.write_new(xml_path.with_suffix(".json"), json.dumps(report, indent=1, ensure_ascii=False))
@@ -535,18 +537,7 @@ def cmd_zooms(args: argparse.Namespace) -> int:
     cut = _silence_cut(args)
     style = _zoom_style(cut.job, args, default="subtle")
 
-    words = None
-    if not args.no_words:
-        tparams = _transcribe_params(cut.job, args)
-        found = {m.path: t for m in cut.infos if m.audio and (t := tr.cached(m, tparams))}
-        if found:
-            words_by_source = {link.path: found[m.path].words for m, link in zip(cut.infos, cut.linked) if m.path in found}
-            words, _ = subs.retime(cut.tl, words_by_source)
-            print(f"words: cached transcripts for {len(found)}/{len(cut.infos)} source(s), {len(words)} words on the timeline")
-        else:
-            print("words: no cached transcript (run 'vedit transcribe' first for word-based emphasis); using loudness")
-
-    zreport = _apply_zooms(cut, style, words, args)
+    _, _, arranged = _arrange(cut, args, _cached_words(cut, args), zoom_default=style)
     text = fcpxml.export(cut.tl)
     if args.dry_run:
         print("dry run: nothing written")
@@ -555,12 +546,169 @@ def cmd_zooms(args: argparse.Namespace) -> int:
     out_dir = project.project_dir("output") / cut.rj.name
     xml_path, _ = project.next_version(out_dir, f"{cut.rj.name}_zooms", ".fcpxml")
     report = _report_head(cut)
-    report["zooms"] = zreport
+    report.update(arranged)
     project.write_new(xml_path, text)
     project.write_new(xml_path.with_suffix(".json"), json.dumps(report, indent=1, ensure_ascii=False))
     print(f"\nwrote {xml_path}")
     print(f"      {xml_path.with_suffix('.json').name} (settings, cut list, every zoom with its reason)")
     print("Resolve: File > Import > Timeline..., keep 'Use sizing information' on (zooms are sizing), 'Use color information' off.")
+    return 0
+
+
+def _cached_words(cut: Cut, args: argparse.Namespace) -> dict[str, list] | None:
+    """Words of each V1 media from cached transcripts only (never runs Whisper)."""
+    if getattr(args, "no_words", False):
+        return None
+    tparams = _transcribe_params(cut.job, args)
+    found = {m.path: t for m in cut.infos if m.audio and (t := tr.cached(m, tparams))}
+    if not found:
+        print("words: no cached transcript (run 'vedit transcribe' first: word-based emphasis, "
+              "speech-safe beat sync and ducking)")
+        return None
+    print(f"words: cached transcripts for {len(found)}/{len(cut.infos)} source(s)")
+    return {link.path: found[m.path].words for m, link in zip(cut.infos, cut.linked) if m.path in found}
+
+
+# ---------------------------------------------------------------- music
+
+
+@dataclass
+class MusicSetup:
+    info: MediaInfo
+    grid: bt.BeatGrid
+    params: mu.MusicParams
+
+
+def _music_setup(cut: Cut, args: argparse.Namespace, sync_default: str = "off",
+                 required: bool = False) -> MusicSetup | None:
+    """The music file, its beat grid and settings (job + CLI), or None when there is no music."""
+    if getattr(args, "no_music", False):
+        return None
+    ms = cut.job.music
+    if getattr(args, "music", None):
+        files, roots = media.collect([args.music], "audio", Path.cwd())
+        project.register_media_roots(roots)
+        path = files[0]
+    else:
+        tracks = cut.rj.assets.get("music", [])
+        if ms.track >= len(tracks):
+            if required or tracks:
+                raise ValueError("no music: pass --music <file>, or list it under assets.music in the job"
+                                 + (f" (music.track {ms.track}, the job has {len(tracks)})" if tracks else ""))
+            return None
+        path = tracks[ms.track]
+
+    sync = getattr(args, "sync", None)
+    if sync is None:
+        sync = mu.SYNC_STYLE[cut.job.style.music_sync]
+        if sync == "off":
+            sync = sync_default
+    start = getattr(args, "music_start", None)
+    if start is None:
+        start = ms.start
+    if isinstance(start, str) and start not in ("first-beat", "first-bar"):
+        start = float(start)
+    overrides = ms.model_dump(exclude={"track", "start"}, exclude_none=True)
+    if getattr(args, "music_volume", None) is not None:
+        overrides["volume_db"] = args.music_volume
+    params = mu.MusicParams(sync=sync, start=start if start is not None else 0.0, **overrides)
+
+    info = probe(path, use_cache=not args.no_cache)
+    print(f"\nmusic: {info.name} ({fmt_hms(info.duration)}) analysing beats ...", end="", flush=True)
+    grid = bt.analyse(info, use_cache=not args.no_cache)
+    print(f"\rmusic: {info.name}  {grid.tempo:.1f} BPM"
+          f"{'' if grid.steady else ' (tempo not steady: detected beats used)'}, "
+          f"{len(grid.beats)} beats, bar accent x{grid.bar_confidence:g}          ")
+    if sync == "bar" and grid.bar_confidence < 1.3:
+        print("  ! bar starts are a weak guess for this track (no clear accent); 'beat' sync may be safer")
+    return MusicSetup(info, grid, params)
+
+
+def _arrange(cut: Cut, args: argparse.Namespace, words_by_source: dict[str, list] | None, *,
+             zoom_default: str = "off", sync_default: str = "off", music_required: bool = False):
+    """Everything after the silence cut, in order: beat sync, zooms, music track.
+
+    Returns (timeline words, dropped words, report sections). Words are
+    re-timed after the beat sync, since cuts move.
+    """
+    tl, fps = cut.tl, cut.fps
+    words, dropped = subs.retime(tl, words_by_source) if words_by_source is not None else (None, [])
+    reports: dict = {}
+    m = _music_setup(cut, args, sync_default, music_required)
+
+    moves = None
+    if m and m.params.sync != "off":
+        start_s = mu.start_seconds(m.grid, m.params)
+        beats = mu.beat_frames(m.grid, start_s, fps, bars=m.params.sync == "bar")
+        extend = mu.extend_limits(tl)
+        trim = mu.trim_limits(tl, words, m.params, cut.params.padding)
+        before = tl.duration
+        moves = mu.sync_cuts(tl, beats, extend, trim, m.params)
+        hits = sum(mv.on_beat for mv in moves)
+        print(f"beat sync ({m.params.sync}): {hits}/{len(moves)} cuts on a {m.params.sync}, "
+              f"timeline {fmt_hms(before / float(fps))} -> {fmt_hms(tl.duration / float(fps))}"
+              + ("" if words is not None else " (no transcript: trims limited to the silence padding)"))
+        shown = moves if args.dry_run else moves[:10]
+        for mv in shown:
+            what = f"{mv.delta:+d} fr" if mv.on_beat else mv.note
+            print(f"  {fmt_hms(mv.after / float(fps))}  {what:<16} after {mv.clip}")
+        if len(moves) > len(shown):
+            print(f"  ... and {len(moves) - len(shown)} more (see the report)")
+        if words_by_source is not None:
+            words, dropped = subs.retime(tl, words_by_source)
+
+    zoom_style = _zoom_style(cut.job, args, zoom_default)
+    reports["zooms"] = _apply_zooms(cut, zoom_style, words, args) if zoom_style != "off" else None
+
+    if m:
+        pl = mu.place(tl, m.info, m.grid, m.params, words)
+        if pl.keys:
+            duck = f"{pl.keys} volume keyframes (up to {m.params.gap_db:g} dB in pauses, fade out)"
+        else:
+            duck = "fixed level"
+        print(f"music on {pl.track}: {m.params.volume_db:g} dB under speech, {duck}, "
+              f"from {pl.start_s:g}s of the track")
+        if m.params.ducking and words is None:
+            print("  (no transcript: no ducking, the music stays at one level)")
+        for w in pl.warnings:
+            print(f"  ! {w}")
+        reports["music"] = mu.report(m.grid, m.params, pl, moves, fps)
+    else:
+        reports["music"] = None
+    return words, dropped, reports
+
+
+def cmd_music(args: argparse.Namespace) -> int:
+    cut = _silence_cut(args)
+    _, _, arranged = _arrange(cut, args, _cached_words(cut, args), sync_default="beat", music_required=True)
+    text = fcpxml.export(cut.tl)
+    if args.dry_run:
+        print("dry run: nothing written")
+        return 0
+    out_dir = project.project_dir("output") / cut.rj.name
+    xml_path, _ = project.next_version(out_dir, f"{cut.rj.name}_music", ".fcpxml")
+    report = _report_head(cut)
+    report.update(arranged)
+    project.write_new(xml_path, text)
+    project.write_new(xml_path.with_suffix(".json"), json.dumps(report, indent=1, ensure_ascii=False))
+    print(f"\nwrote {xml_path}")
+    print(f"      {xml_path.with_suffix('.json').name} (settings, cut list, beat moves, music placement)")
+    print("Resolve: File > Import > Timeline..., keep 'Use sizing information' on, 'Use color information' off.")
+    return 0
+
+
+def cmd_beats(args: argparse.Namespace) -> int:
+    files, roots = media.collect(args.paths, "audio", Path.cwd())
+    project.register_media_roots(roots)
+    for f in files:
+        info = probe(f, use_cache=not args.no_cache)
+        print(f"{info.name}  analysing ...", end="", flush=True)
+        g = bt.analyse(info, use_cache=not args.no_cache)
+        print(f"\r{info.name}  {fmt_hms(g.duration)}  {g.tempo:.2f} BPM  "
+              f"{'steady grid' if g.steady else 'tempo not steady'}  {len(g.beats)} beats  "
+              f"bar accent x{g.bar_confidence:g}")
+        print("  beats: " + " ".join(f"{t:.2f}" for t in g.beats[:12]) + (" ..." if len(g.beats) > 12 else ""))
+        print("  bars:  " + " ".join(f"{t:.2f}" for t in g.downbeats[:8]) + (" ..." if len(g.downbeats) > 8 else ""))
     return 0
 
 
@@ -594,6 +742,14 @@ def _add_zoom_args(s: argparse.ArgumentParser) -> None:
     s.add_argument("--zooms", choices=["off", *zm.STYLES], help="zoom preset (default: job's style.zooms)")
     s.add_argument("--emphasis", choices=["auto", "words", "loudness", "off"],
                    help="where emphasis zooms come from (default: preset's, auto = words if transcribed)")
+
+
+def _add_music_args(s: argparse.ArgumentParser) -> None:
+    s.add_argument("--music", help="music file (default: the job's assets.music)")
+    s.add_argument("--no-music", action="store_true", help="ignore the job's music")
+    s.add_argument("--sync", choices=mu.SYNC_MODES, help="move cuts onto beats or bar starts (default: job's style.music_sync)")
+    s.add_argument("--music-start", help="seconds into the track, first-beat or first-bar (default: job's, or 0)")
+    s.add_argument("--music-volume", type=float, help="music level under speech in dB (default -18)")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -635,6 +791,7 @@ def build_parser() -> argparse.ArgumentParser:
     u.add_argument("--max-words", type=int, help="most words per caption, SRT and caption layer (1 = word by word)")
     u.add_argument("--yes", action="store_true", help="render the caption layer without asking")
     _add_zoom_args(u)
+    _add_music_args(u)
     u.set_defaults(func=cmd_subtitles)
 
     z = sub.add_parser("zooms", help="silence cut + rule-based zooms -> FCPXML")
@@ -643,7 +800,23 @@ def build_parser() -> argparse.ArgumentParser:
     z.add_argument("--language", help="transcript language to look up in the cache (default: job's)")
     z.add_argument("--model", help="transcript model to look up in the cache (default: job's)")
     z.add_argument("--no-words", action="store_true", help="ignore transcripts; emphasis from loudness only")
+    _add_music_args(z)
     z.set_defaults(func=cmd_zooms)
+
+    m = sub.add_parser("music", help="silence cut + cuts on the music's beats + music track -> FCPXML")
+    _add_cut_args(m)
+    _add_music_args(m)
+    _add_zoom_args(m)
+    m.add_argument("--language", help="transcript language to look up in the cache (default: job's)")
+    m.add_argument("--model", help="transcript model to look up in the cache (default: job's)")
+    m.add_argument("--no-words", action="store_true",
+                   help="ignore transcripts (no speech protection beyond the padding, no ducking)")
+    m.set_defaults(func=cmd_music)
+
+    b = sub.add_parser("beats", help="tempo and beat grid of music files (cached)")
+    b.add_argument("paths", nargs="+", help="music files/folders/patterns")
+    b.add_argument("--no-cache", action="store_true")
+    b.set_defaults(func=cmd_beats)
     return ap
 
 

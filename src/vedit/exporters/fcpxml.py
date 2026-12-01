@@ -5,7 +5,8 @@ Structure verified in milestone 0 (docs/resolve_notes.md):
   - Upper tracks are connected clips (lane=1, 2..) anchored to the spine
     item under them; their offset is in that parent's local (source) time.
   - Extra audio tracks are connected clips with negative lanes.
-  - Zooms: <adjust-transform scale>, fixed or keyframed. Volume: <adjust-volume>.
+  - Zooms: <adjust-transform scale>, fixed or keyframed. Volume: <adjust-volume>, fixed or
+    keyframed (music ducking; keyframes still to be confirmed in Resolve, resolve_notes §13).
   - Markers (Timeline.markers) are <marker> elements on the spine item under them.
   - Media is referenced by file:// URL, so the timeline points at the
     original footage wherever it is.
@@ -141,7 +142,18 @@ class _Builder:
                 f'{ind}  <param name="scale">\n{ind}    <keyframeAnimation>\n{keys}\n'
                 f"{ind}    </keyframeAnimation>\n{ind}  </param>\n{ind}</adjust-transform>"
             )
-        if c.volume_db is not None:
+        if c.volume_keys:  # keyframed level (music ducking, fades)
+            start = self.local_start(c)
+            keys = "\n".join(
+                f'{ind}      <keyframe time="{rt(start + Fraction(off) / self.tl.fps, c.media.frame_rate, self.tl.fps)}" value="{db:g}dB"/>'
+                for off, db in c.volume_keys
+            )
+            out.append(
+                f'{ind}<adjust-volume amount="{c.volume_keys[0][1]:g}dB">\n'
+                f'{ind}  <param name="amount">\n{ind}    <keyframeAnimation>\n{keys}\n'
+                f"{ind}    </keyframeAnimation>\n{ind}  </param>\n{ind}</adjust-volume>"
+            )
+        elif c.volume_db is not None:
             out.append(f'{ind}<adjust-volume amount="{c.volume_db:g}dB"/>')
         return out
 

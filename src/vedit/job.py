@@ -120,12 +120,26 @@ class ZoomSettings(BaseModel):
     push_min: float | None = Field(None, gt=0)  # s, clip length that gets the slow push
 
 
+class MusicSettings(BaseModel):
+    """Music track and beat sync (see vedit.music). The file is assets.music[track]."""
+    model_config = ConfigDict(extra="forbid")
+    track: int = Field(0, ge=0)  # which file of assets.music
+    start: float | Literal["first-beat", "first-bar"] | None = None  # s into the track (default 0)
+    volume_db: float | None = Field(None, le=12)  # music level under speech
+    gap_db: float | None = Field(None, le=12)  # music level in pauses (ducking)
+    ducking: bool | None = None
+    min_gap: float | None = Field(None, gt=0)  # s of no speech that brings the music up
+    fade_out: float | None = Field(None, ge=0)  # s
+    max_extend: float | None = Field(None, ge=0)  # s a cut may move later to reach a beat
+    max_trim: float | None = Field(None, ge=0)  # s a cut may move earlier (never into speech)
+
+
 class Style(BaseModel):
     model_config = ConfigDict(extra="allow")  # later milestones add keys
     pace: Literal["relaxed", "normal", "fast"] = "normal"
     zooms: str = "off"  # off | subtle | punchy
     captions: str = "word-highlight"  # caption layer preset: word-highlight | box | clean | off
-    music_sync: str = "off"
+    music_sync: Literal["off", "cuts-on-beat", "cuts-on-bar"] = "off"
 
 
 class Job(BaseModel):
@@ -145,6 +159,7 @@ class Job(BaseModel):
     transcribe: TranscribeSettings = Field(default_factory=TranscribeSettings)
     captions: CaptionSettings = Field(default_factory=CaptionSettings)
     zooms: ZoomSettings = Field(default_factory=ZoomSettings)
+    music: MusicSettings = Field(default_factory=MusicSettings)
     brief: str | None = None
 
     @field_validator("sources", mode="before")
@@ -152,7 +167,7 @@ class Job(BaseModel):
     def _src(cls, v):
         return _as_list(v)
 
-    @field_validator("assets", "style", "silence", "edit_copies", "transcribe", "captions", "zooms", mode="before")
+    @field_validator("assets", "style", "silence", "edit_copies", "transcribe", "captions", "zooms", "music", mode="before")
     @classmethod
     def _empty_section(cls, v):
         return {} if v is None else v  # a section with every key commented out

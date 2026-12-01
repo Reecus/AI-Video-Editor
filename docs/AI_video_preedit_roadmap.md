@@ -324,8 +324,8 @@ Starting point (2026-11-30):
 - Uses whichever method passed the milestone 0 test: fixed-scale
   punch-ins, keyframes, or rendered zoom segments.
 
-**Status: implemented (2026-12-01), waiting for the Resolve import check**
-(docs/resolve_notes.md §12).
+**Status: done (2026-12-01).** Verified in Resolve with dia93 (punchy and
+subtle); user result: "I really liked it" (docs/resolve_notes.md §12).
 - `python -m vedit zooms <job|paths>` (silence cut + zooms) and
   `vedit subtitles --zooms subtle|punchy` (same zooms, with subtitles).
   Job: `style.zooms` picks the preset, a `zooms:` section overrides it.
@@ -356,6 +356,35 @@ Starting point (2026-11-30):
   placed on A2.
 - Optional automatic music volume reduction under speech
   (ducking hints).
+
+**Status: implemented (2026-12-01), waiting for the Resolve import check**
+(docs/resolve_notes.md §13).
+- `python -m vedit beats <music>`: tempo + beat grid (cached in `cache/beats/`).
+  `python -m vedit music <job|paths> [--music file] [--sync beat|bar|off]`:
+  silence cut + cuts on beats + music track (+ zooms if asked). `zooms` and
+  `subtitles` take the same music options and use the job's `assets.music`.
+  Job: `style.music_sync` (off | cuts-on-beat | cuts-on-bar), `music:` section.
+- Beats: librosa (1.0.1, numba 0.68 has Python 3.14 wheels; `pip install -e .[music]`;
+  first run ~20 s of numba JIT). Steady tracks get a constant-tempo grid fitted
+  through the detected beats (beat numbers counted gap by gap, so long tracks
+  don't drift) and extended over the whole file, then shifted onto the attacks
+  (backtracked onsets; the tracker is ~20 ms late). Bars: 4/4 phase with the
+  strongest onsets, an estimate (`bar_confidence`). Test tracks come out exact:
+  120.01 / 100.00 BPM, bars on the accents.
+- Sync: each V1 cut moves to the nearest beat it can reach: later by up to
+  0.4 s, extending the outgoing clip into removed material (never reusing
+  source frames), or earlier by up to 0.1 s, trimming its tail but never
+  closer than 0.06 s to its last word (no transcript: only into the silence
+  padding). Everything after a moved cut ripples (all tracks, markers). Words
+  are re-timed after the sync, then zooms run, then the music is placed.
+- Music on the first free audio track from A2, from `music.start` (s,
+  first-beat, first-bar), cut at the end of the V1 edit, -18 dB under speech.
+  Ducking (with a transcript): up to -8 dB in pauses of 1.5 s+, 0.3 s ramps;
+  1.5 s fade-out when the track is cut short. Written as `adjust-volume`
+  keyframes; a fixed level when nothing varies.
+- dia93 + 100 BPM test track: 8/11 cuts on a beat (moves of -2..+6 frames,
+  edit +0.24 s). Misses: the two tiny breath clips at 20 s (milestone 1
+  backlog) and one cut with no room.
 
 ### 6. LLM planning (3–5 days)
 
@@ -477,6 +506,8 @@ AI-Video-Editor/
   in Spanish.
 - Backlog from milestone 3: speech cut by the silence step is only reported
   (dropped words), not prevented; could use word timings to protect speech.
+- Backlog from milestone 5: cuts are only moved, never chosen for the
+  music (LLM plan, milestone 6); no automatic music choice or looping.
 - Backlog from milestone 1: tiny clips left by breaths/clicks between two
   pauses (merge near silences); untested phone rotation and long takes.
 
