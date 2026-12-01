@@ -359,8 +359,12 @@ def apply(tl: Timeline, p: ZoomParams, emphases: dict[int, Emphasis]) -> list[Zo
     return zooms
 
 
-def upscale_warnings(tl: Timeline, zooms: list[Zoom]) -> list[str]:
-    """Zooms that enlarge a source beyond its own pixels (soft image), assuming fit-to-frame."""
+def upscale_warnings(tl: Timeline, zooms: list[Zoom], fill: bool = False, base: float = 1.0) -> list[str]:
+    """Zooms that enlarge a source beyond its own pixels (soft image).
+
+    fill: the clips will be reframed to fill the frame (vedit.reframe), else fit-to-frame.
+    base: extra scale the reframing puts on mismatched clips (blur mode's main picture zoom).
+    """
     worst: dict[str, tuple[float, MediaInfo]] = {}
     by_name = {c.name: c for c in tl.track("V1")}
     for z in zooms:
@@ -369,6 +373,10 @@ def upscale_warnings(tl: Timeline, zooms: list[Zoom]) -> list[str]:
             continue
         s = z.scale or max((v for _, v in z.keys), default=1.0)
         fit = min(tl.width / c.media.width, tl.height / c.media.height)
+        if fill:
+            fit = max(tl.width / c.media.width, tl.height / c.media.height)
+        elif base > 1.0 and abs((c.media.width / c.media.height) / (tl.width / tl.height) - 1) > 0.02:
+            fit *= min(base, max(tl.width / c.media.width, tl.height / c.media.height) / fit)
         if fit * s > worst.get(c.media.path, (1.0001, None))[0]:
             worst[c.media.path] = (fit * s, c.media)
     return [f"{m.name}: zooms enlarge the source up to {f:.2f}x its own pixels (softer image)"

@@ -1,0 +1,23 @@
+# Test job for milestone 6 (LLM planning): day 93 of the daily exercise challenge.
+name: dia93
+sources:
+  - "E:/Proyectos/Ejercicio/Dias 91 a 120/Dia 93"
+assets:
+  music: tests/media/music_100bpm_long.wav   # synthetic 100 BPM test track
+  broll: [tests/media/broll.mp4]              # synthetic landscape b-roll (Resolve check)
+  images: [tests/media/logo.png]
+format: portrait
+target_duration: 30s
+language: es
+
+style:
+  pace: normal
+  zooms: subtle
+  captions: word-highlight
+  music_sync: cuts-on-beat
+
+brief: >
+  Instagram/TikTok short for day 93 of my daily exercise challenge. Filming
+  wasn't allowed in the hotel gym in Japan, so the joke is "you'll have to
+  believe me". Keep the clips in their recorded (chronological) order: do not
+  re-order them, 

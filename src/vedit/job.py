@@ -140,6 +140,11 @@ class Style(BaseModel):
     zooms: str = "off"  # off | subtle | punchy
     captions: str = "word-highlight"  # caption layer preset: word-highlight | box | clean | off
     music_sync: Literal["off", "cuts-on-beat", "cuts-on-bar"] = "off"
+    # footage of another shape than the timeline (landscape on portrait): the whole picture over a
+    # blurred copy of itself (blur, a render), fill the frame following the face (face), centre crop
+    # (center), or Resolve's fit with bars (fit)
+    reframe: Literal["blur", "face", "center", "fit"] = "blur"
+    reframe_zoom: float = Field(2.0, ge=1.0, le=4.0)  # blur: main picture size (1 = whole picture, fit)
 
 
 class Job(BaseModel):

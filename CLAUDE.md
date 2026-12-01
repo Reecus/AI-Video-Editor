@@ -11,7 +11,8 @@ Resolve import findings: [docs/resolve_notes.md](docs/resolve_notes.md).
   `cache/media_roots.txt` and becomes **read-only**, like `input/`
   (enforced by `.claude/hooks/protect_input.py` and by `vedit.project.check_writable`).
 - `input/`: optional local originals, **read-only**
-- `jobs/`: job.yaml files (template: `jobs/_example.yaml`) · `edit_plans/`: LLM edit plans (JSON)
+- `jobs/`: job.yaml files (template: `jobs/_example.yaml`) · `edit_plans/<name>/`: digests, LLM edit plans,
+  revisions (JSON; schema docs/plan_schema.md). Planning workflow: skill `plan-edit` (.claude/skills/).
 - `output/`, `cache/`, `transcripts/`: generated, git-ignored
 - `src/vedit/`: Python package (`python -m vedit ...`) · `scripts/`: one-off tools
 - `tests/`: pytest; `tests/media/` holds synthetic clips from `scripts/make_test_media.py`
@@ -28,7 +29,10 @@ Resolve import findings: [docs/resolve_notes.md](docs/resolve_notes.md).
 - Transcription: faster-whisper on the RTX 5060 (CUDA 12 DLLs from the `nvidia-*-cu12` pip wheels,
   loaded by `vedit.transcribe`). Audio is decoded with FFmpeg, never PyAV (PyAV 19 breaks faster-whisper's decoder).
 - Beats: librosa (`pip install -e .[music]`, Python 3.14 wheels exist). Audio always decoded with FFmpeg.
-- Status: milestones 0–2 and 4 done; 3 and 5 implemented (awaiting the Resolve import checks, resolve_notes §11, §13); next is 6 (LLM planning).
+- Reframing (landscape footage on portrait timelines): default `blur` = picture at fit x `reframe_zoom` (2) over a frame-filling copy of
+  the same clip on the track below (blur added by the user in Resolve; never render backgrounds). Optional `face`
+  (OpenCV 4.x, `.[reframe]`). FCPXML position: 1% of frame height (resolve_notes §15-16).
+- Status: milestones 0–2 and 4 done; 3, 5 and 6 implemented (awaiting the Resolve import checks, resolve_notes §11, §13, §14); next is 7 (one-command run + preview).
 
 ## Rules
 1. Never modify, move or delete original media: `input/` or any path in `cache/media_roots.txt`
@@ -42,7 +46,7 @@ Resolve import findings: [docs/resolve_notes.md](docs/resolve_notes.md).
 8. Ask before heavy renders, destructive actions or project changes.
 
 ## Commands
-- `python -m pip install -e .[transcribe,gpu,music]`: install the `vedit` package (once)
+- `python -m pip install -e .[transcribe,gpu,music,reframe]`: install the `vedit` package (once)
 - `python -m vedit probe <paths...|job.yaml>`: media properties (read-only)
 - `python -m vedit copies <job.yaml|paths...> [--profile proxy|edit] [--dry-run]`:
   DNxHR copies -> `cache/edit_copies/<profile>/<stem>.mov`. Heavy render: dry-run first,
@@ -62,6 +66,14 @@ Resolve import findings: [docs/resolve_notes.md](docs/resolve_notes.md).
   -> `output/<name>/<name>_music_vNNN.fcpxml` + `.json`. `zooms`/`subtitles` take the same music options
   (`--music`, `--no-music`, `--sync`, `--music-start`, `--music-volume`) and use the job's `assets.music`.
 - `python -m vedit beats <music files...>`: tempo + beat grid (cached in `cache/beats/`)
+- `python -m vedit digest <job.yaml|paths...>`: segments with IDs for the LLM -> `edit_plans/<name>/<name>_digest_<hash>.md`
+  (read only this .md when planning) + `.json` (frames, used by the build)
+- `python -m vedit plan <plan.json> [--revise revision.json] [--rebase] [--dry-run]`: validate + review table;
+  `--revise` applies a change request and writes the next plan version
+- `python -m vedit build <plan.json> [zoom/music options] [--captions ...] [--yes] [--dry-run]`: plan -> timeline
+  + beat sync, zooms, music, SRT (+ caption layer, a render: ask, then `--yes`) -> `output/<name>/<name>_edit_vNNN.fcpxml`.
+  Only after the user approved the plan.
 - `python scripts/make_test_media.py`: create synthetic test clips (+ Spanish TTS `speech_es.mp4` on Windows)
+- `python scripts/make_reframe_test.py`: calibration timeline for reframing (resolve_notes §15)
 - `python scripts/make_resolve_tests.py`: write milestone-0 FCPXML/OTIO/SRT to `output/resolve_tests/`
 - `python -m pytest`: run tests

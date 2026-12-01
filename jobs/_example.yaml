@@ -30,6 +30,11 @@ style:
   zooms: subtle                       # off | subtle | punchy  (vedit zooms / subtitles)
   captions: word-highlight            # caption layer: word-highlight | box | clean | off (SRT is always made)
   music_sync: cuts-on-beat            # off | cuts-on-beat | cuts-on-bar (music from assets.music)
+  reframe: blur                       # landscape footage on a portrait timeline (or the reverse):
+                                      # blur (whole picture over a frame-filling copy on the track below;
+                                      # add Gaussian Blur to it in Resolve, resolve_notes §16)
+                                      # | face (fill, follow the face; pip install -e .[reframe]) | center | fit (bars)
+  reframe_zoom: 2                     # blur: main picture size (1 = whole picture; 3.16 fills a 9:16 frame from 16:9)
 
 silence:                              # optional overrides of the pace preset
   # threshold_db: -35                 # below this level counts as silence (dBFS)

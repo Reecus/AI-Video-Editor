@@ -82,8 +82,12 @@ class CutMove:
     note: str = ""  # why it was not moved
 
 
-def extend_limits(tl: Timeline) -> list[int]:
-    """Per V1 clip: timeline frames it can grow at its end without reusing source frames."""
+def extend_limits(tl: Timeline, words_by_source: dict[str, list] | None = None, margin: float = 0.06) -> list[int]:
+    """Per V1 clip: timeline frames it can grow at its end without reusing source frames.
+
+    With words (source-time Word lists by media path), a clip also stops
+    `margin` before the next word after it: material a plan cut may be speech.
+    """
     fps = tl.fps
     v1 = tl.track("V1")
     out = []
@@ -91,6 +95,11 @@ def extend_limits(tl: Timeline) -> list[int]:
         rate = c.media.frame_rate or fps
         src_out = c.src_in + c.src_frames(fps)
         later = [o.src_in for o in v1 if o is not c and o.media.path == c.media.path and o.src_in >= src_out]
+        if words_by_source and (ws := words_by_source.get(c.media.path)):
+            out_s = float(Fraction(src_out) / rate)
+            nxt = [w.start for w in ws if (w.start + w.end) / 2 >= out_s]
+            if nxt:
+                later.append(max(src_out, int((min(nxt) - margin) * rate)))
         limit = min(later, default=c.media.frames if c.media.frames is not None else src_out)
         out.append(max(0, int(Fraction(limit - src_out) * fps / rate)))
     return out

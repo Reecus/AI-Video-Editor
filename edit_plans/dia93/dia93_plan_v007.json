@@ -1,0 +1,121 @@
+{
+ "version": 1,
+ "digest": "4f717cbe",
+ "title": "Día 93: créeme",
+ "story": "Hook with the finished workout and the exact-time correction, then why there is no gym footage (hotel in Japan, no filming), the 'you have to believe me' joke, the daily motto and the sign-off.",
+ "segments": [
+  {
+   "id": "S010",
+   "role": "hook",
+   "reason": "clear opener: the workout is done, said in the first 3 s"
+  },
+  {
+   "id": "S011",
+   "role": "hook",
+   "reason": "the funny precise correction (19 min 29 s) right after the claim",
+   "zoom": "punch"
+  },
+  {
+   "id": "S003",
+   "role": "context",
+   "reason": "where he is: the hotel in Japan"
+  },
+  {
+   "id": "S004",
+   "role": "context",
+   "reason": "the problem: no filming allowed"
+  },
+  {
+   "id": "S006",
+   "role": "context",
+   "reason": "light aside, keeps the tone fun"
+  },
+  {
+   "id": "S016",
+   "role": "payoff",
+   "reason": "no other way to prove it"
+  },
+  {
+   "id": "S017",
+   "role": "payoff",
+   "reason": "punchline: so you have to believe me",
+   "zoom": "push"
+  },
+  {
+   "id": "S018",
+   "role": "cta",
+   "reason": "the challenge motto"
+  },
+  {
+   "id": "S019",
+   "role": "outro",
+   "reason": "sign-off"
+  }
+ ],
+ "cut": [
+  {
+   "ids": [
+    "S001-S002"
+   ],
+   "reason": "silent opening, no speech"
+  },
+  {
+   "ids": [
+    "S007"
+   ],
+   "reason": "filler ('sale vale')"
+  },
+  {
+   "ids": [
+    "S008-S009"
+   ],
+   "reason": "no speech between takes"
+  },
+  {
+   "ids": [
+    "S012-S014"
+   ],
+   "reason": "second telling of the no-filming rule, already covered by S003-S005"
+  },
+  {
+   "ids": [
+    "S015"
+   ],
+   "reason": "no speech"
+  },
+  {
+   "ids": [
+    "S005"
+   ],
+   "reason": "same joke as S017; saving it for the punchline"
+  }
+ ],
+ "broll": [
+  {
+   "asset": "B01",
+   "over": "S003",
+   "offset": 0.0,
+   "duration": 2.5,
+   "start": 1.0,
+   "fit": "fill",
+   "reason": "cover the jump from take 2 to take 1 while he sets the scene"
+  },
+  {
+   "asset": "I01",
+   "over": "S019",
+   "offset": 0.0,
+   "start": 0.0,
+   "fit": "fit",
+   "reason": "logo over the sign-off"
+  }
+ ],
+ "low_confidence": [
+  {
+   "id": "S003",
+   "note": "S003-S005 (take 1) and S012-S014 (take 2) tell the same thing; took the shorter take 1"
+  }
+ ],
+ "notes": "",
+ "revised_from": "dia93_plan_v006.json",
+ "revision": "rebase bf9cfa50 -> 4f717cbe"
+}

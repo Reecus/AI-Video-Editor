@@ -7,6 +7,7 @@ All times are integer frames:
 
 Tracks: "V1" is the main (spine) track; its clips carry their own audio (A1).
 "V2", "V3"... are upper video tracks; "A2", "A3"... extra audio tracks.
+"V0" is a video track *below* V1 (blurred backgrounds, vedit.reframe).
 """
 
 from __future__ import annotations
@@ -30,6 +31,15 @@ class Clip:
     volume_db: float | None = None
     volume_keys: list[tuple[int, float]] = field(default_factory=list)  # (timeline frame offset in clip, dB)
     role: str | None = None  # FCPXML audio role for audio-only clips (music, effects)
+    # Reframing (vedit.reframe): scale on top of Resolve's fit-to-frame that fills the frame,
+    # and the offset (timeline pixels, +x right, +y up) that keeps the subject in it.
+    # Zoom scales multiply with frame_scale in the exporter.
+    frame_scale: float | None = None
+    position: tuple[float, float] = (0.0, 0.0)
+    video_only: bool = False  # picture only (a background copy of the clip above): sound off
+    # FCPXML <filter-video> effects: (effect uid, name, [(param name, value)]). Experimental:
+    # which effects free Resolve maps on import is being tested (resolve_notes §17).
+    filters: list[tuple[str, str, list[tuple[str, str]]]] = field(default_factory=list)
 
     @property
     def rec_out(self) -> int:
@@ -93,7 +103,7 @@ class Timeline:
 def split_clip(c: Clip, at: int, fps: Fraction, names: tuple[str, str] | None = None) -> tuple[Clip, Clip]:
     """Split a clip at timeline frame `at` into two contiguous clips (same source, no gap).
 
-    Effects are not copied; the caller sets the zoom of each part.
+    Zooms and volume keyframes are not copied (the caller sets them); level and framing are.
     """
     if not c.rec_in < at < c.rec_out:
         raise ValueError(f"split point {at} is not inside {c.name} ({c.rec_in}-{c.rec_out})")
@@ -101,8 +111,9 @@ def split_clip(c: Clip, at: int, fps: Fraction, names: tuple[str, str] | None = 
     rate = c.media.frame_rate
     src_k = k if rate is None or rate == fps else round(Fraction(k) * rate / fps)
     a_name, b_name = names or (c.name, c.name)
-    a = Clip(c.media, c.track, c.rec_in, k, c.src_in, a_name, volume_db=c.volume_db, role=c.role)
-    b = Clip(c.media, c.track, at, c.duration - k, c.src_in + src_k, b_name, volume_db=c.volume_db, role=c.role)
+    keep = dict(volume_db=c.volume_db, role=c.role, frame_scale=c.frame_scale, position=c.position)
+    a = Clip(c.media, c.track, c.rec_in, k, c.src_in, a_name, **keep)
+    b = Clip(c.media, c.track, at, c.duration - k, c.src_in + src_k, b_name, **keep)
     return a, b
 
 

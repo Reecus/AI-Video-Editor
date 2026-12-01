@@ -1,0 +1,8 @@
+{
+ "base": "dia93_plan_v005.json",
+ "request": "test b-roll: bars over the hotel line, logo over the sign-off",
+ "ops": [
+  {"op": "broll_add", "asset": "B01", "over": "S003", "duration": 2.5, "start": 1, "reason": "cover the jump from take 2 to take 1 while he sets the scene"},
+  {"op": "broll_add", "asset": "I01", "over": "S019", "fit": "fit", "reason": "logo over the sign-off"}
+ ]
+}

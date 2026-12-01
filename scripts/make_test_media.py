@@ -11,6 +11,8 @@ Output goes to tests/media/ (git-ignored, re-creatable at any time):
   broll.mp4              1920x1080, 30 fps, 10 s, no audio
   music_120bpm.wav       30 s, 48 kHz stereo, kick on every beat (0.5 s)
   music_100bpm_long.wav  75 s, 100 BPM (beat 0.6 s), accent every 4 beats (milestone 5)
+  ruler_landscape.mp4    1920x1080, 3 s, x-pixel labels every 60 px (reframe calibration)
+  center_mark.png        1080x1920 RGBA, red line at the centre (reframe calibration)
   logo.png               600x600 RGBA with transparent background
   overlay_prores4444.mov 1080x1920, 5 s, ProRes 4444 with alpha
   overlay_png.mov        1080x1920, 5 s, PNG-in-MOV with alpha
@@ -111,6 +113,21 @@ def jobs(out: Path) -> list[tuple[str, list[str]]]:
              "aevalsrc=exprs='0.7*sin(2*PI*55*t)*exp(-12*mod(t\\,0.6))"
              "+0.3*sin(2*PI*1800*t)*exp(-60*mod(t\\,2.4))':s=48000:d=75",
              "-ac", "2", "-c:a", "pcm_s16le"],
+        ),
+        (
+            # reframe calibration (resolve_notes §15): a label every 60 px of x
+            "ruler_landscape.mp4",
+            ["-f", "lavfi", "-i", f"color=c=0x202020:s=1920x1080:r={FPS}:d=3," + ",".join(
+                f"drawbox=x={x}:y=0:w=3:h=1080:color=white@0.9:t=fill,"
+                f"drawtext=fontfile='{FONT}':fontsize=30:fontcolor=yellow:text='{x}':x={x}+6:y={180 + (x // 60 % 4) * 200}"
+                for x in range(0, 1920, 60)), *h264, "-an"],
+        ),
+        (
+            "center_mark.png",
+            ["-f", "lavfi", "-i",
+             "color=c=black@0.0:s=1080x1920,format=rgba,"
+             "drawbox=x=538:y=0:w=4:h=1920:color=red@1.0:t=fill:replace=1",
+             "-frames:v", "1"],
         ),
         (
             "logo.png",

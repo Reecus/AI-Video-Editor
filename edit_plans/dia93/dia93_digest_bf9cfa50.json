@@ -1,0 +1,446 @@
+{
+ "name": "dia93",
+ "job_file": "E:\\Proyectos\\AI-Video-Editor\\jobs\\dia93.yaml",
+ "fps": "30000/1001",
+ "format": "portrait",
+ "size": [
+  1080,
+  1920
+ ],
+ "target_duration": 30.0,
+ "language": "es",
+ "brief": "Instagram/TikTok short for day 93 of my daily exercise challenge. Filming wasn't allowed in the hotel gym in Japan, so the joke is \"you'll have to believe me\". Strong hook in the first 3 s, keep it light and fast, end with the sign-off.",
+ "style": {
+  "pace": "normal",
+  "zooms": "subtle",
+  "captions": "word-highlight",
+  "music_sync": "cuts-on-beat"
+ },
+ "silence": {
+  "threshold_db": -35.0,
+  "min_silence": 0.5,
+  "padding": 0.15,
+  "min_clip": 0.3,
+  "audio_stream": 0
+ },
+ "sources": [
+  {
+   "path": "E:\\Proyectos\\Ejercicio\\Dias 91 a 120\\Dia 93\\DJI_20260929162439_0055_D.MP4",
+   "name": "DJI_20260929162439_0055_D.MP4",
+   "hash": "ecabb4f4a83936dfa01ee915",
+   "fps": "30000/1001",
+   "frames": 577,
+   "duration": 19.253,
+   "transcribed": true
+  },
+  {
+   "path": "E:\\Proyectos\\Ejercicio\\Dias 91 a 120\\Dia 93\\DJI_20260929165542_0056_D.MP4",
+   "name": "DJI_20260929165542_0056_D.MP4",
+   "hash": "54f5a6984e6ff8b2f0e30478",
+   "fps": "30000/1001",
+   "frames": 1271,
+   "duration": 42.409,
+   "transcribed": true
+  }
+ ],
+ "segments": [
+  {
+   "id": "S001",
+   "kind": "nonspeech",
+   "source": 0,
+   "span": [
+    0,
+    127
+   ],
+   "clips": [
+    [
+     0,
+     127
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null
+  },
+  {
+   "id": "S002",
+   "kind": "nonspeech",
+   "source": 0,
+   "span": [
+    127,
+    254
+   ],
+   "clips": [
+    [
+     127,
+     254
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null
+  },
+  {
+   "id": "S003",
+   "kind": "speech",
+   "source": 0,
+   "span": [
+    254,
+    321
+   ],
+   "clips": [
+    [
+     272,
+     321
+    ]
+   ],
+   "text": "En el hotel de Japón",
+   "words": 5,
+   "low": 1,
+   "retake_of": null
+  },
+  {
+   "id": "S004",
+   "kind": "speech",
+   "source": 0,
+   "span": [
+    321,
+    372
+   ],
+   "clips": [
+    [
+     321,
+     372
+    ]
+   ],
+   "text": "Y no se puede grabar",
+   "words": 5,
+   "low": 1,
+   "retake_of": null
+  },
+  {
+   "id": "S005",
+   "kind": "speech",
+   "source": 0,
+   "span": [
+    372,
+    434
+   ],
+   "clips": [
+    [
+     372,
+     434
+    ]
+   ],
+   "text": "Entonces me van a tener que creer que hice ejercicio",
+   "words": 10,
+   "low": 0,
+   "retake_of": null
+  },
+  {
+   "id": "S006",
+   "kind": "speech",
+   "source": 0,
+   "span": [
+    434,
+    489
+   ],
+   "clips": [
+    [
+     434,
+     489
+    ]
+   ],
+   "text": "Pero es un gym muy chingón",
+   "words": 6,
+   "low": 0,
+   "retake_of": null
+  },
+  {
+   "id": "S007",
+   "kind": "speech",
+   "source": 0,
+   "span": [
+    489,
+    524
+   ],
+   "clips": [
+    [
+     489,
+     524
+    ]
+   ],
+   "text": "Sale vale",
+   "words": 2,
+   "low": 0,
+   "retake_of": null
+  },
+  {
+   "id": "S008",
+   "kind": "nonspeech",
+   "source": 0,
+   "span": [
+    524,
+    577
+   ],
+   "clips": [
+    [
+     524,
+     577
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null
+  },
+  {
+   "id": "S009",
+   "kind": "nonspeech",
+   "source": 1,
+   "span": [
+    0,
+    45
+   ],
+   "clips": [
+    [
+     0,
+     45
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null
+  },
+  {
+   "id": "S010",
+   "kind": "speech",
+   "source": 1,
+   "span": [
+    45,
+    336
+   ],
+   "clips": [
+    [
+     246,
+     336
+    ]
+   ],
+   "text": "Ya terminé mis 20 minutos de ejercicio.",
+   "words": 7,
+   "low": 1,
+   "retake_of": null
+  },
+  {
+   "id": "S011",
+   "kind": "speech",
+   "source": 1,
+   "span": [
+    336,
+    512
+   ],
+   "clips": [
+    [
+     336,
+     512
+    ]
+   ],
+   "text": "Bueno, en realidad fueron 19 minutos con 29 segundos.",
+   "words": 9,
+   "low": 1,
+   "retake_of": null
+  },
+  {
+   "id": "S012",
+   "kind": "speech",
+   "source": 1,
+   "span": [
+    512,
+    619
+   ],
+   "clips": [
+    [
+     512,
+     619
+    ]
+   ],
+   "text": "No pude grabar en el gimnasio.",
+   "words": 6,
+   "low": 0,
+   "retake_of": null
+  },
+  {
+   "id": "S013",
+   "kind": "speech",
+   "source": 1,
+   "span": [
+    619,
+    732
+   ],
+   "clips": [
+    [
+     619,
+     732
+    ]
+   ],
+   "text": "Y las reglas se decían que no fotos ni video.",
+   "words": 10,
+   "low": 1,
+   "retake_of": null
+  },
+  {
+   "id": "S014",
+   "kind": "speech",
+   "source": 1,
+   "span": [
+    732,
+    835
+   ],
+   "clips": [
+    [
+     732,
+     835
+    ]
+   ],
+   "text": "Y bueno, pues hay que respetar las reglas.",
+   "words": 8,
+   "low": 0,
+   "retake_of": null
+  },
+  {
+   "id": "S015",
+   "kind": "nonspeech",
+   "source": 1,
+   "span": [
+    835,
+    880
+   ],
+   "clips": [
+    [
+     835,
+     880
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null
+  },
+  {
+   "id": "S016",
+   "kind": "speech",
+   "source": 1,
+   "span": [
+    880,
+    987
+   ],
+   "clips": [
+    [
+     880,
+     885
+    ],
+    [
+     890,
+     984
+    ]
+   ],
+   "text": "Ni modo, no tengo ninguna otra forma de probarlo.",
+   "words": 9,
+   "low": 0,
+   "retake_of": null
+  },
+  {
+   "id": "S017",
+   "kind": "speech",
+   "source": 1,
+   "span": [
+    987,
+    1096
+   ],
+   "clips": [
+    [
+     999,
+     1078
+    ]
+   ],
+   "text": "Así que bueno, tengo que creerme.",
+   "words": 6,
+   "low": 0,
+   "retake_of": null
+  },
+  {
+   "id": "S018",
+   "kind": "speech",
+   "source": 1,
+   "span": [
+    1096,
+    1204
+   ],
+   "clips": [
+    [
+     1144,
+     1204
+    ]
+   ],
+   "text": "Un 100 % mejor cada día.",
+   "words": 6,
+   "low": 1,
+   "retake_of": null
+  },
+  {
+   "id": "S019",
+   "kind": "speech",
+   "source": 1,
+   "span": [
+    1204,
+    1271
+   ],
+   "clips": [
+    [
+     1223,
+     1271
+    ]
+   ],
+   "text": "Nos vemos en la siguiente",
+   "words": 5,
+   "low": 0,
+   "retake_of": null
+  }
+ ],
+ "assets": [
+  {
+   "id": "B01",
+   "group": "broll",
+   "path": "E:\\Proyectos\\AI-Video-Editor\\tests\\media\\broll.mp4",
+   "name": "broll.mp4",
+   "kind": "video",
+   "duration": 10.0,
+   "width": 1920,
+   "height": 1080,
+   "hash": "a9bbe46b75881d727fcc9686"
+  },
+  {
+   "id": "I01",
+   "group": "images",
+   "path": "E:\\Proyectos\\AI-Video-Editor\\tests\\media\\logo.png",
+   "name": "logo.png",
+   "kind": "image",
+   "duration": 0.0,
+   "width": 600,
+   "height": 600,
+   "hash": "3a1e6028a196775a99a272cc"
+  }
+ ],
+ "music": {
+  "name": "music_100bpm_long.wav",
+  "duration": 75.0,
+  "tempo": 100.0
+ },
+ "rescued_words": 2,
+ "left_out_s": 2.1,
+ "version": 1,
+ "hash": "bf9cfa50"
+}

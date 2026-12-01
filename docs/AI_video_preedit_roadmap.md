@@ -397,6 +397,62 @@ subtle); user result: "I really liked it" (docs/resolve_notes.md §12).
 
 **Done when:** the plan is useful for the story, valid and auditable.
 
+**Status: implemented (2026-12-01), waiting for the Resolve import check**
+(docs/resolve_notes.md §14). Schema and rules: docs/plan_schema.md. Skill:
+`.claude/skills/plan-edit/SKILL.md` (digest -> plan -> check -> approval -> build).
+- `python -m vedit digest <job>`: silence cut + transcripts (cached) ->
+  `edit_plans/<name>/<name>_digest_<hash>.md` (what the LLM reads, ~500
+  tokens for dia93) + `.json` (exact frames, the contract with the build).
+  Written once per content hash.
+- Segments: one per sentence (punctuation, pauses >= 0.8 s, a Whisper phrase
+  break before a capital, length limits). Neighbouring sentences split the
+  pause in the middle, so adjacent segments in order give the silence cut.
+  Wordless kept material of 1.5 s+ is its own segment ("no speech", max 8 s);
+  short wordless pieces cut off from speech by a removed silence (breaths,
+  clicks) are grouped, or left out when under 1.5 s in total (milestone 1
+  backlog). Words the silence cut removed are added back to their segment
+  (milestone 3 backlog: dia93 keeps "19" and "Un"). Flags: `~S004` = likely
+  retake of S004 (word overlap), `?n` = unclear words. Sources without a
+  transcript give one segment per kept piece.
+- Plan (`<name>_plan_vNNN.json`, pydantic, unknown keys rejected): segments in
+  playing order with role, reason and optional zoom (punch | push | none);
+  `cut` with reasons (ranges allowed); b-roll (`B01`/`I01` over a segment,
+  offset/duration/start in s, fill or fit); low-confidence notes.
+- `python -m vedit plan <plan>`: checks digest hash, IDs, duplicates, **every
+  segment used or cut with a reason**, b-roll limits, target duration (error
+  over +10%, warning under -25%), retakes used twice; prints the review table.
+- Revisions: `<name>_revision_vNNN.json` with operations (remove, insert,
+  move, replace, update, broll_add/remove, flag/unflag, set);
+  `vedit plan <plan> --revise <file>` writes the next plan version (never
+  applied twice). `--rebase` moves a plan onto a newer digest when its
+  segments are unchanged (e.g. new silence settings, added assets).
+- `python -m vedit build <plan>`: V1 from the plan (source-adjacent segments
+  joined into one clip, named `S003-S004`), b-roll on V2+ (stacked when they
+  overlap; landscape b-roll scaled to fill a portrait frame; b-roll sound
+  muted at -96 dB), then the usual beat sync, zooms (plan zooms kept, rules
+  fill the rest), music and subtitles/caption layer (on the top track) ->
+  `output/<name>/<name>_edit_vNNN.fcpxml` + `.srt` + `.json` (with the plan).
+  Beat sync never extends a clip into a word it does not play (with a plan,
+  cut material can be speech).
+- Reframing (added 2026-12-01, resolve_notes §15-16): footage of another
+  shape than the timeline (landscape on portrait for TikTok/Instagram).
+  Default `style.reframe: blur`: the picture (Resolve's fit x
+  `style.reframe_zoom`, default 2, after the user's first look) over a
+  copy of the same clip on the track below, scaled to fill, sound off; the
+  blur is added in Resolve once and pasted to all background clips (FCPXML
+  cannot carry it; the user does not want rendered backgrounds). Other modes
+  (`--reframe` on every timeline command): `face` fills the frame and follows the face (OpenCV 4.x Haar cascades on 2 fps / 480 px grey
+  frames (`pip install -e .[reframe]`; 5.x dropped the cascades), cached in
+  `cache/faces/`; outliers by size/position dropped, a take needs a face in
+  20% of its samples (else centre crop), a clip needs 3 detections to get its
+  own framing); `center` is a plain centre crop, `fit` leaves the bars.
+  `face` was tried on dia93 and rejected: the camera moves within shots and a
+  9:16 crop of 16:9 cannot hold the face (would need position keyframes).
+  FCPXML position unit confirmed: 1% of the frame height, not scaled by zoom.
+- dia93 (`jobs/dia93.yaml`, target 30 s): 19 segments; plan v001 (10 used,
+  25 s) -> revision (drop a redundant line) -> rebase -> revision (test
+  b-roll + logo) -> `dia93_edit_v003.fcpxml`, 24.4 s, 5/7 cuts on a beat.
+
 ### 7. One-command run + preview (2–4 days)
 
 - `/preedit jobs/<job>.yaml` skill: probe → silence → transcribe →
@@ -505,9 +561,13 @@ AI-Video-Editor/
   languages (Spanish only?). Known so far: DJI 4K talking/exercise clips
   in Spanish.
 - Backlog from milestone 3: speech cut by the silence step is only reported
-  (dropped words), not prevented; could use word timings to protect speech.
+  (dropped words) by `silence`/`subtitles`; plans (milestone 6) add those
+  words back.
 - Backlog from milestone 5: cuts are only moved, never chosen for the
-  music (LLM plan, milestone 6); no automatic music choice or looping.
+  music; no automatic music choice or looping.
+- Backlog from milestone 6: segments are whole sentences (no trimming inside
+  a sentence); b-roll content is unknown to the LLM (file name and length
+  only; multimodal frame analysis is milestone 9); SFX not placeable yet.
 - Backlog from milestone 1: tiny clips left by breaths/clicks between two
   pauses (merge near silences); untested phone rotation and long takes.
 

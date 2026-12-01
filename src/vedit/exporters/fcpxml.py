@@ -5,7 +5,8 @@ Structure verified in milestone 0 (docs/resolve_notes.md):
   - Upper tracks are connected clips (lane=1, 2..) anchored to the spine
     item under them; their offset is in that parent's local (source) time.
   - Extra audio tracks are connected clips with negative lanes.
-  - Zooms: <adjust-transform scale>, fixed or keyframed. Volume: <adjust-volume>, fixed or
+  - Zooms: <adjust-transform scale>, fixed or keyframed, times the clip's reframing
+    scale (frame_scale); reframing offset as <adjust-transform position>. Volume: <adjust-volume>, fixed or
     keyframed (music ducking; keyframes still to be confirmed in Resolve, resolve_notes §13).
   - Markers (Timeline.markers) are <marker> elements on the spine item under them.
   - Media is referenced by file:// URL, so the timeline points at the
@@ -54,9 +55,27 @@ def file_url(path: str | Path) -> str:
     return Path(path).resolve().as_uri()
 
 
-def lane_of(track: str) -> int:
+# FCPXML position unit, in timeline pixels: assumed 1% of the frame height (FCP convention).
+# To be confirmed in Resolve with output/resolve_tests/reframe_test.fcpxml (resolve_notes §15).
+POSITION_UNIT_OF_HEIGHT = 0.01
+
+
+def position_attr(px: tuple[float, float], height: int) -> str:
+    """Timeline-pixel offset -> FCPXML position value."""
+    unit = height * POSITION_UNIT_OF_HEIGHT
+    return f"{_g(px[0] / unit)} {_g(px[1] / unit)}"
+
+
+def _g(x: float) -> str:
+    return f"{round(x, 4):g}"
+
+
+def lane_of(track: str, below: int = 0) -> int:
+    """FCPXML lane: V2.. above the spine (1, 2..), V0 just below it (-1), audio A2.. under that."""
     n = int(track[1:])
-    return n - 1 if track[0] == "V" else -(n - 1)
+    if track == "V0":
+        return -1
+    return n - 1 if track[0] == "V" else -(n - 1) - below
 
 
 class _Builder:
@@ -66,6 +85,8 @@ class _Builder:
         self.format_xml: list[str] = []
         self.assets: dict[str, str] = {}
         self.asset_xml: list[str] = []
+        self.effects: dict[str, str] = {}  # effect uid -> resource id
+        self.effect_xml: list[str] = []
         self.seq_format = self._format(tl.width, tl.height, 1 / tl.fps)
 
     # ---------------------------------------------------------- resources
@@ -118,6 +139,26 @@ class _Builder:
         )
         return aid
 
+    def effect(self, uid: str, name: str) -> str:
+        if uid not in self.effects:
+            eid = f"fx{len(self.effects) + 1}"
+            self.effects[uid] = eid
+            self.effect_xml.append(f"    <effect id=\"{eid}\" name={quoteattr(name)} uid={quoteattr(uid)}/>")
+        return self.effects[uid]
+
+    def filters_xml(self, c: Clip, ind: str) -> list[str]:
+        out = []
+        for uid, name, params in c.filters:  # params: (name, value) or (name, key, value)
+            ps = "".join(
+                f"\n{ind}  <param name={quoteattr(p[0])}"
+                + (f" key={quoteattr(p[1])}" if len(p) == 3 else "")
+                + f" value={quoteattr(p[-1])}/>"
+                for p in params
+            )
+            head = f"{ind}<filter-video ref=\"{self.effect(uid, name)}\" name={quoteattr(name)}"
+            out.append(head + (f">{ps}\n{ind}</filter-video>" if ps else "/>"))
+        return out
+
     # ---------------------------------------------------------- clips
 
     def local_start(self, c: Clip) -> Fraction:
@@ -129,19 +170,22 @@ class _Builder:
 
     def adjust_xml(self, c: Clip, ind: str) -> list[str]:
         out = []
-        if c.scale is not None:
-            out.append(f'{ind}<adjust-transform position="0 0" anchor="0 0" scale="{c.scale:g} {c.scale:g}"/>')
-        elif c.scale_keys:
+        base = c.frame_scale or 1.0
+        pos = position_attr(c.position, self.tl.height)
+        if c.scale_keys:
             start = self.local_start(c)
             keys = "\n".join(
-                f'{ind}      <keyframe time="{rt(start + Fraction(off) / self.tl.fps, c.media.frame_rate, self.tl.fps)}" value="{s:g} {s:g}"/>'
+                f'{ind}      <keyframe time="{rt(start + Fraction(off) / self.tl.fps, c.media.frame_rate, self.tl.fps)}" value="{_g(s * base)} {_g(s * base)}"/>'
                 for off, s in c.scale_keys
             )
             out.append(
-                f'{ind}<adjust-transform position="0 0" anchor="0 0" scale="1 1">\n'
+                f'{ind}<adjust-transform position="{pos}" anchor="0 0" scale="{_g(base)} {_g(base)}">\n'
                 f'{ind}  <param name="scale">\n{ind}    <keyframeAnimation>\n{keys}\n'
                 f"{ind}    </keyframeAnimation>\n{ind}  </param>\n{ind}</adjust-transform>"
             )
+        elif c.scale is not None or c.frame_scale is not None or c.position != (0.0, 0.0):
+            s = (c.scale or 1.0) * base
+            out.append(f'{ind}<adjust-transform position="{pos}" anchor="0 0" scale="{_g(s)} {_g(s)}"/>')
         if c.volume_keys:  # keyframed level (music ducking, fades)
             start = self.local_start(c)
             keys = "\n".join(
@@ -174,7 +218,9 @@ class _Builder:
             attrs.append('tcFormat="NDF"')
         if c.role:
             attrs.append(f"audioRole={quoteattr(c.role)}")
-        inner = self.adjust_xml(c, ind + "  ") + children
+        if c.video_only and c.media.audio:
+            attrs.append('srcEnable="video"')  # its sound is muted as well, in case this is ignored
+        inner = self.adjust_xml(c, ind + "  ") + children + self.filters_xml(c, ind + "  ")  # DTD order
         head = f"{ind}<asset-clip {' '.join(attrs)}"
         return head + (">\n" + "\n".join(inner) + f"\n{ind}</asset-clip>" if inner else "/>")
 
@@ -202,6 +248,7 @@ def export(tl: Timeline) -> str:
 
     children: list[list[str]] = [[] for _ in spine]
     ind = " " * 14
+    below = 1 if tl.track("V0") else 0
     for track in tl.tracks:
         if track == "V1":
             continue
@@ -210,7 +257,7 @@ def export(tl: Timeline) -> str:
             r, _, start, parent = spine[i]
             offset = start + Fraction(c.rec_in - r) / fps  # in the parent's local time
             parent_rate = parent.media.frame_rate if parent else fps
-            children[i].append(b.clip_xml(c, ind, offset, lane_of(track), [], parent_rate))
+            children[i].append(b.clip_xml(c, ind, offset, lane_of(track, below), [], parent_rate))
 
     for frame, note in sorted(tl.markers):
         i = next(i for i, (r, d, _, _) in enumerate(spine) if r <= frame < r + d)
@@ -229,7 +276,7 @@ def export(tl: Timeline) -> str:
         else:
             items.append(b.clip_xml(c, " " * 12, Fraction(r) / fps, None, kids))
 
-    resources = "\n".join(b.format_xml + b.asset_xml)
+    resources = "\n".join(b.format_xml + b.asset_xml + b.effect_xml)
     return f"""<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE fcpxml>
 <fcpxml version="1.10">

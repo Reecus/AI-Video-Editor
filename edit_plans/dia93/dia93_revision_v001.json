@@ -1,0 +1,9 @@
+{
+ "base": "dia93_plan_v001.json",
+ "request": "drop the first 'believe me', keep the joke for the end",
+ "ops": [
+  {"op": "remove", "id": "S005", "reason": "same joke as S017; saving it for the punchline"},
+  {"op": "unflag", "id": "S005"},
+  {"op": "update", "id": "S017", "zoom": "push"}
+ ]
+}

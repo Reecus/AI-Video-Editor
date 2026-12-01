@@ -316,6 +316,155 @@ Expected: music on A2 from 0:00 to the end (52.6 s), -8 dB at the start
 If row 2 fails: fallback is a fixed level (`music: {ducking: false}`) or
 splitting the music clip per level; decide after the test.
 
+## 14. Milestone 6: timeline from an LLM plan
+
+```powershell
+python -m vedit digest jobs/dia93.yaml                         # edit_plans/dia93/dia93_digest_<hash>.md
+python -m vedit plan edit_plans/dia93/dia93_plan_v007.json     # review table
+python -m vedit build edit_plans/dia93/dia93_plan_v007.json    # -> output/dia93/dia93_edit_v003.fcpxml + .srt
+```
+
+Import `output/dia93/dia93_edit_v003.fcpxml` with the §3b settings, then the
+`.srt` (drop at the SRT marker, 01:00:00:24). The plan re-orders the two
+takes: take 2 (DJI_0056) opens, take 1 (DJI_0055) is in the middle, take 2
+closes. The b-roll is the synthetic SMPTE-bars clip (landscape) and the logo.
+
+Expected order (V1): S010 "Ya terminé mis 20 minutos..." (0:00), S011
+"...fueron 19 minutos con 29 segundos" (punch 1.08, "19" now audible), S003-S004
+"En el hotel de Japón / Y no se puede grabar" (one clip), S006, S016, S017
+(slow push), S018 "Un 100% mejor cada día" (starts with "Un"), S019 sign-off.
+24.4 s in total. B01 bars on V2 from ~9.0 s for 2.5 s; logo on V2 over the
+sign-off.
+
+| # | Check                                                                 | Result | Notes |
+|---|-----------------------------------------------------------------------|--------|-------|
+| 1 | Imports; clips in the plan's order, both takes online                 |        |       |
+| 2 | Clip names show the segment IDs (`S010`, `S003-S004`...)               |        |       |
+| 3 | B-roll on V2 **fills** the portrait frame (scale 3.16: bars cropped left/right, no black bars) |  | Resolve fit-to-frame + scale; if wrong, fill math in plan.fill_scale |
+| 4 | Logo on V2 over the sign-off, whole (fit), transparent background     |        |       |
+| 5 | Story: no half words at the cuts; "19" and "Un" audible; nothing from cut lines leaks in |  |  |
+| 6 | Plan zooms: S011 punch-in, S017 slow push                              |        |       |
+| 7 | Music, beat sync, subtitles as in §11-§13                              |        |       |
+| 8 | Taste: is the plan a useful first cut for the story?                  |        |       |
+
+Not covered by the test media: b-roll with its own sound (muted at -96 dB
+on the clip).
+
+## 15. Reframing: landscape footage on a portrait timeline
+
+> **Tested 2026-12-01 (calibration).** Labels under the red line: 930, 720,
+> 1140, 780. So: 1 position unit = 1% of the frame height (20 units moved
+> the picture 210 ruler px; predicted 216), and the position is **not**
+> multiplied by the zoom (x1.5: 150 px, predicted 144). Unexplained: at
+> position 0 the centre is 930, not 960 (~30 source px = ~3% of the frame
+> width to the left). Matters only for `face`/`center`.
+>
+> **dia93 `face` framing (edit_v004): rejected by the user.** From 3:24 to
+> 6:20 (clip S011) the face is lost: the camera moves in that shot (face x
+> 0.46 -> 0.87 -> 0.40) and a 9:16 crop of 16:9 shows only the middle third,
+> so a fixed crop cannot hold it, and the 3x crop magnifies every movement.
+> Also awkward to adjust by hand: the transform box is the whole 3.16x
+> picture. Default changed to `blur` (§16); `face` / `center` stay as options.
+
+Without reframing Resolve fits a 16:9 clip into the 9:16 frame (a strip with
+black bars). vedit now fills the frame (scale on top of the fit: 3.1605 for
+16:9 -> 9:16) and moves the picture so the face stays in it
+(`style.reframe: auto | face | center | fit`, `--reframe`). The offset is
+written as `<adjust-transform position>`, whose unit Resolve has never been
+tested on (§5 row 6 was not filled). Assumed: 1 unit = 1% of the frame height.
+
+**Step 1, calibration** (settles the unit):
+
+```powershell
+python scripts/make_test_media.py      # ruler_landscape.mp4 + center_mark.png
+python scripts/make_reframe_test.py    # -> output/resolve_tests/reframe_test_v001.fcpxml
+```
+
+Import (sizing on). Four 2 s clips of a ruler (labels = source x pixels)
+under a red centre line on V2. Note the label under the red line:
+
+| # | Clip | Position written | Label if 1% of height (assumed) | Other readings | Result |
+|---|------|------------------|----------------------------------|----------------|--------|
+| 1 | pos_0 | 0 0 | 960 | anything else: the fill itself is off | |
+| 2 | pos_+20 | 20 0 | 744 | 838 = 1% of width, 949 = pixels, 1176 = sign flipped | |
+| 3 | pos_-20 | -20 0 | 1176 | | |
+| 4 | pos_+20_x1.5 | 20 0, scale x1.5 | 816 | 744 = position is scaled with the zoom | |
+
+Also check row 1 fills the frame (no black bars). If the unit differs: change
+`POSITION_UNIT_OF_HEIGHT` (or the conversion) in `vedit/exporters/fcpxml.py`.
+
+**Step 2, dia93** `output/dia93/dia93_edit_v004.fcpxml` (the plan of §14, reframed):
+take 2 (hotel room) is framed on the face (5 clips on the take's framing,
+S011 on its own, with the punch-in also centring vertically); take 1 (gym, low
+angle) had too few reliable face detections and is a centre crop.
+
+| # | Check | Result | Notes |
+|---|-------|--------|-------|
+| 1 | Every clip fills the portrait frame, no bars | | |
+| 2 | Face in frame and roughly centred on every clip (take 1: centre crop OK?) | | |
+| 3 | Zooms (S011 punch, S017 push, the '100' emphasis) still look right on top | | |
+| 4 | Image sharpness OK (4K source: the crop still has 1215x2160 source pixels) | | |
+
+## 16. Blurred background (default `style.reframe: blur`)
+
+The usual TikTok/Instagram look for landscape footage: the whole picture
+(Resolve's own fit, Zoom 1.0 in the Inspector, punch-ins 1.08) over a blurred
+copy of itself filling the frame. Nothing is rendered: every main clip gets a
+second copy of the **same clip** on the track below (FCPXML lane -1), scaled
+to fill (3.1605), sound off (`srcEnable="video"`, and -96 dB in case that is
+ignored). FCPXML cannot carry the blur, so it is added in Resolve, once:
+
+1. Click one background clip (the lowest video track, names end in ` bg`).
+   Effects > Open FX > Resolve FX Blur > **Gaussian Blur**: drag it onto
+   that clip. Set the strength (e.g. 0.5–0.7) in Inspector > Effects.
+2. With that clip selected: Ctrl+C.
+3. Select all the other background clips (click the first, Shift+click the
+   last on that track), then Ctrl+Alt+V (*Paste Attributes*) > tick
+   **Plug-ins** > Apply.
+
+> **Tested 2026-12-01 (edit_v005, whole picture):** "looks good", but too much
+> background border. The main picture now gets `style.reframe_zoom` (default
+> **2**: Inspector Zoom 2.0, punch-ins 2.16; `--reframe-zoom`, 1 = whole
+> picture, capped at the fill). Re-check with `dia93_edit_v006.fcpxml`.
+
+`output/dia93/dia93_edit_v005.fcpxml` (the plan of §14 with backgrounds):
+
+| # | Check | Result | Notes |
+|---|-------|--------|-------|
+| 1 | Imports; the backgrounds are on a video track **below** the main clips (lane -1) | | if they land above: tell me |
+| 2 | Main clips: v005 whole picture (Zoom 1.0); v006 Zoom 2.0 (2.16 on the S011 punch-in), border size OK? | | |
+| 3 | Backgrounds fill the frame, line up with the clips above (same cut points) | | |
+| 4 | Backgrounds are silent: no extra audio track, or one at -96 dB | | `srcEnable` honoured? |
+| 5 | Gaussian Blur + Paste Attributes works on all background clips | | |
+| 6 | Proxies (Relink Proxy Media) also cover the background clips | | same media |
+
+## 17. Does Resolve import a blur from FCPXML?
+
+If it does, `blur` mode can add the blur itself (no manual Paste Attributes).
+
+```powershell
+python scripts/make_blur_test.py   # -> output/resolve_tests/blur_test_v001.fcpxml
+```
+
+Four 2 s clips of the ruler (filled to the frame). Clip 1 has no filter;
+2-4 carry Final Cut Pro's Gaussian Blur (`<filter-video>`, effect uid
+`.../Filters.localized/Blur.localized/Gaussian.effectBundle`) written as found
+in public FCPXML references (unverified; the sources disagree on the Amount key).
+
+| # | Clip | Blurred? | Effect listed in Inspector > Effects? |
+|---|------|----------|----------------------------------------|
+| 1 | 1_reference_no_blur | (no) | |
+| 2 | 2_gaussian_key_9999-100 (Amount 50) | | |
+| 3 | 3_gaussian_key_radius (Amount 50) | | |
+| 4 | 4_gaussian_defaults | | |
+
+Also note: does the import fail or warn because of the effect?
+
+If none is blurred, the reverse check: put Resolve's Gaussian Blur on a clip,
+*File > Export > Timeline...* as FCPXML 1.10 into
+`output/resolve_tests/resolve_blur_export.fcpxml`. It shows whether Resolve
+writes its own effects into FCPXML at all, and in what form.
+
 
 
 - FFmpeg 9.1 installed with `winget install Gyan.FFmpeg`. Open a new terminal
