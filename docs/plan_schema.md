@@ -56,6 +56,9 @@ them into frames (`vedit build`). Validation: `python -m vedit plan <file>`.
 | `segments[].role` | no | hook, context, point, story, payoff, cta, outro... |
 | `segments[].reason` | yes | why it is in, at this place |
 | `segments[].zoom` | no | `punch` (fixed punch-in), `push` (slow push-in), `none` (no zoom). Omit it to let the zoom rules decide (usually best) |
+| `segments[].show` | sets only | how an exercise set (`[set: ...]` in the digest) plays: `demo` (the first rep at normal speed, then the rest sped up: a new exercise), `fast` (all sped up, the default), `glimpse` (a short sped-up look from the middle: a repeated exercise). The digest shows each one's length |
+| `segments[].speed` | sets only | speed of the sped-up part, 1.5-16 (default: the job's `workout.speed`, 4; glimpse 8) |
+| `segments[].seconds` | sets only | timeline seconds for the sped-up part (demo/fast: the speed goes up to fit, up to 16x, then the end of the set is left out) or the glimpse length (default 1.5) |
 | `cut[].ids` | yes | IDs or ranges left out |
 | `cut[].reason` | yes | why |
 | `broll[].asset` | yes | `Bnn` (video) or `Inn` (image) |
@@ -68,6 +71,7 @@ them into frames (`vedit build`). Validation: `python -m vedit plan <file>`.
 | `titles[].text` | yes | on-screen text (an editable Basic Title in Resolve, centred, on the track above the picture) |
 | `titles[].over` | yes | a segment of the plan; the title starts with it |
 | `titles[].offset` | no | seconds after that segment starts, or after `on_word` (default 0) |
+| `titles[].part` | no | exercise sets: start with this part of the set, `rep`, `fast` or `glimpse` (and end with it unless `duration` says otherwise), e.g. the exercise name over its sped-up part |
 | `titles[].on_word` | no | start when this word of the segment shows as a subtitle (e.g. the last word, for an end title) |
 | `titles[].size` | no | ignored (kept for old plans): every title spans 70% of the width in portrait, 40% in landscape |
 | `titles[].duration` | no | seconds (default: to the end of the segment; for the last segment, through `hold_end`) |
@@ -82,6 +86,8 @@ its size unit differs: the user adjusts titles from a template in Resolve (paste
 | `notes` | no | anything else for the user |
 
 The speaker's audio keeps playing under b-roll (b-roll sound is muted).
+Exercise sets are picture only (their sound is off, the music carries them); the first rep of a
+`demo` gets a slow push-in unless `zoom` says otherwise, sped-up parts get no rule zooms.
 Music, beat sync, zooms and subtitles are added by the build from the job's
 style; the plan does not place them.
 
@@ -109,10 +115,11 @@ result and writes the next plan version (`--dry-run` to preview).
 | `insert` | `id`, `after` (ID or null = first), `reason`, `role`?, `zoom`? | add a segment (taken out of `cut`) |
 | `move` | `id`, `after` (ID or null = first) | re-order |
 | `replace` | `id`, `by`, `reason` | swap in another segment at the same place (a better take) |
-| `update` | `id`, `role`?, `reason`?, `zoom`? (`rules` = let the rules decide) | change a used segment |
+| `update` | `id`, `role`?, `reason`?, `zoom`? (`rules` = let the rules decide), `show`?, `speed`? (`default`), `seconds`? (`none`) | change a used segment |
 | `broll_add` | same fields as a `broll` entry | add b-roll |
 | `broll_remove` | `asset`, `over` | remove b-roll |
 | `flag` / `unflag` | `id`, `note` / `id` | low-confidence marks |
 | `set` | `field` (`title`, `story`, `notes`), `value` | change a text field |
+| `title` | `over`, `text`?, `to`? (move it over another segment), `part`? (`none` = the whole segment) | change the title over that segment |
 
 Operations apply in order; `after` refers to the plan as it is at that point.

@@ -30,6 +30,7 @@ style:
   zooms: subtle                       # off | subtle | punchy  (vedit zooms / subtitles)
   captions: boxed                     # look: boxed (one word, box) | word-highlight | box | clean | off (SRT is always made)
   music_sync: cuts-on-beat            # off | cuts-on-beat | cuts-on-bar (music from assets.music)
+  # subtitles: false                  # no SRT at all (with captions: "off": no subtitles)
   reframe: blur                       # landscape footage on a portrait timeline (or the reverse):
                                       # blur (whole picture over a frame-filling copy on the track below;
                                       # add Gaussian Blur to it in Resolve, resolve_notes §16)
@@ -84,13 +85,25 @@ zooms:                                # optional overrides of the style.zooms pr
 music:                                # music track (assets.music) and beat sync (vedit music / zooms / subtitles)
   # track: 0                          # which file of assets.music
   # start: 0                          # seconds into the track, or first-beat | first-bar
-  # volume_db: -18                    # level under speech
+  # volume_db: -18                    # level under speech (lower, e.g. -22, for a quiet voice: resolve_notes §20)
   # gap_db: -8                        # level in pauses (ducking, needs a transcript)
   # ducking: true
   # min_gap: 1.5                      # s of no speech before the music comes up
   # fade_out: 1.5                     # s, when the track is cut before its end
   # max_extend: 0.4                   # s a cut may move later to reach a beat
   # max_trim: 0.1                     # s a cut may move earlier (never into speech)
+
+# Workout videos: wordless stretches with a repeating movement become exercise "set" segments
+# (kept whole, first rep found from the picture, vedit.motion); plans show them as demo/fast/glimpse.
+# workout:
+#   sets: true
+#   min_set: 6                        # s, shortest wordless stretch searched
+#   speed: 4                          # default speed of the sped-up part of a set
+#   glimpse: 1.5                      # s, a set shown as a glimpse
+#   glimpse_speed: 8
+
+# Music credits: a credits.txt next to the music file (stock sites give one) is written to
+# output/<name>/credits.txt as plain text for the video description by every timeline with music.
 
 # Corrections of what Whisper heard (used by digest, subtitles and build; the cache is not changed):
 # transcript_fixes:

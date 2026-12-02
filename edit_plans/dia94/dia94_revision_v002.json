@@ -1,0 +1,18 @@
+{
+ "base": "dia94_plan_v002.json",
+ "request": "my face mostly does not show when I say the exercise: show the exercise title only over the sped-up (or glimpse) part of its set, without the spoken clip",
+ "ops": [
+  {"op": "title", "over": "S029", "to": "S026", "part": "fast"},
+  {"op": "title", "over": "S044", "to": "S041", "part": "fast"},
+  {"op": "title", "over": "S058", "to": "S055", "part": "fast"},
+  {"op": "title", "over": "S065", "to": "S063", "part": "fast"},
+  {"op": "title", "over": "S079", "to": "S077", "part": "glimpse"},
+  {"op": "title", "over": "S089", "to": "S086", "part": "fast"},
+  {"op": "remove", "id": "S029", "reason": "spoken summary: face not in frame; its title is on the sped-up set"},
+  {"op": "remove", "id": "S044", "reason": "spoken summary: face not in frame; its title is on the sped-up set"},
+  {"op": "remove", "id": "S058", "reason": "spoken summary: face not in frame; its title is on the sped-up set"},
+  {"op": "remove", "id": "S065", "reason": "spoken summary: face not in frame; its title is on the sped-up set"},
+  {"op": "remove", "id": "S079", "reason": "spoken summary: face not in frame; its title is on the glimpse"},
+  {"op": "remove", "id": "S089", "reason": "spoken summary: face not in frame; its title is on the sped-up set"}
+ ]
+}

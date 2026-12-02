@@ -23,7 +23,7 @@ from typing import Annotated, Literal, Union
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from vedit.digest import Digest, DSegment
+from vedit.digest import MAX_SPEED, Digest, DSegment, set_pieces
 from vedit.probe import MediaInfo
 from vedit.timeline import Clip, Timeline
 
@@ -48,6 +48,11 @@ class PlanSegment(_Strict):
     role: str = ""  # hook | context | point | story | payoff | cta | outro | ...
     reason: str = Field(min_length=3)
     zoom: Literal["punch", "push", "none"] | None = None  # None: the zoom rules decide
+    # exercise sets only (kind "set"): demo = first rep at normal speed + the rest sped up,
+    # fast = all sped up, glimpse = a short sped-up look (default fast)
+    show: Literal["demo", "fast", "glimpse"] | None = None
+    speed: float | None = Field(None, ge=1.5, le=MAX_SPEED)  # of the sped-up part (default: job's workout.speed)
+    seconds: float | None = Field(None, gt=0, le=60)  # cap of the sped-up part on the timeline / glimpse length
 
 
 class PlanCut(_Strict):
@@ -77,6 +82,8 @@ class PlanTitle(_Strict):
     on_word: str | None = None  # start when this word of the segment is spoken (as its subtitle shows)
     duration: float | None = Field(None, gt=0)  # s; default: to the segment's end (last segment: through hold_end)
     size: Literal["normal", "large"] = "normal"  # ignored: titles span 70% (portrait) / 40% (landscape) of the width
+    # exercise sets: start with this part of the set (and by default end with it) instead of the segment
+    part: Literal["rep", "fast", "glimpse"] | None = None
     reason: str = Field(min_length=3)
 
 
@@ -122,6 +129,9 @@ class OpInsert(_Op):
     role: str = ""
     reason: str = Field(min_length=3)
     zoom: Literal["punch", "push", "none"] | None = None
+    show: Literal["demo", "fast", "glimpse"] | None = None
+    speed: float | None = Field(None, ge=1.5, le=MAX_SPEED)
+    seconds: float | None = Field(None, gt=0, le=60)
 
 
 class OpMove(_Op):
@@ -136,6 +146,9 @@ class OpUpdate(_Op):
     role: str | None = None
     reason: str | None = None
     zoom: Literal["punch", "push", "none", "rules"] | None = None  # "rules": drop the plan's zoom
+    show: Literal["demo", "fast", "glimpse"] | None = None
+    speed: float | Literal["default"] | None = None  # "default": the job's speed
+    seconds: float | Literal["none"] | None = None  # "none": no cap
 
 
 class OpReplace(_Op):
@@ -172,8 +185,16 @@ class OpSet(_Op):
     value: str
 
 
+class OpTitle(_Op):
+    op: Literal["title"]  # change the title over a segment: its text, where it goes, which part of a set
+    over: str
+    text: str | None = Field(None, min_length=1, max_length=80)
+    to: str | None = None  # move it over another segment (offset and on_word are reset)
+    part: Literal["rep", "fast", "glimpse", "none"] | None = None  # "none": the whole segment
+
+
 Op = Annotated[Union[OpRemove, OpInsert, OpMove, OpUpdate, OpReplace, OpBrollAdd, OpBrollRemove, OpFlag,
-                     OpUnflag, OpSet], Field(discriminator="op")]
+                     OpUnflag, OpSet, OpTitle], Field(discriminator="op")]
 
 
 class Revision(_Strict):
@@ -214,7 +235,8 @@ def apply_revision(plan: Plan, rev: Revision) -> tuple[Plan, list[str]]:
                     raise PlanError(f"{op.id} is already in the plan (use move)")
                 uncut(op.id)
                 p.segments.insert(after_index(op.after), PlanSegment(id=op.id, role=op.role, reason=op.reason,
-                                                                     zoom=op.zoom))
+                                                                     zoom=op.zoom, show=op.show, speed=op.speed,
+                                                                     seconds=op.seconds))
                 log.append(f"+ {op.id} inserted {'at the start' if op.after is None else 'after ' + op.after}")
             elif isinstance(op, OpMove):
                 seg = p.segments.pop(pos(op.id))
@@ -232,6 +254,15 @@ def apply_revision(plan: Plan, rev: Revision) -> tuple[Plan, list[str]]:
                 if op.zoom is not None:
                     seg.zoom = None if op.zoom == "rules" else op.zoom
                     changed.append(f"zoom {op.zoom}")
+                if op.show is not None:
+                    seg.show = op.show
+                    changed.append(f"show {op.show}")
+                if op.speed is not None:
+                    seg.speed = None if op.speed == "default" else float(op.speed)
+                    changed.append(f"speed {op.speed}")
+                if op.seconds is not None:
+                    seg.seconds = None if op.seconds == "none" else float(op.seconds)
+                    changed.append(f"seconds {op.seconds}")
                 log.append(f"~ {op.id} updated: {', '.join(changed) or 'nothing'}")
             elif isinstance(op, OpReplace):
                 i = pos(op.id)
@@ -239,7 +270,8 @@ def apply_revision(plan: Plan, rev: Revision) -> tuple[Plan, list[str]]:
                     raise PlanError(f"{op.by} is already in the plan")
                 old = p.segments[i]
                 uncut(op.by)
-                p.segments[i] = PlanSegment(id=op.by, role=old.role, reason=op.reason, zoom=old.zoom)
+                p.segments[i] = PlanSegment(id=op.by, role=old.role, reason=op.reason, zoom=old.zoom, show=old.show,
+                                            speed=old.speed, seconds=old.seconds)
                 p.cut.append(PlanCut(ids=[op.id], reason=f"replaced by {op.by}: {op.reason}"))
                 for b in p.broll:
                     if b.over == op.id:
@@ -263,6 +295,22 @@ def apply_revision(plan: Plan, rev: Revision) -> tuple[Plan, list[str]]:
             elif isinstance(op, OpSet):
                 setattr(p, op.field, op.value)
                 log.append(f"~ {op.field} changed")
+            elif isinstance(op, OpTitle):
+                hits = [t for t in p.titles if t.over == op.over]
+                if len(hits) != 1:
+                    raise PlanError(f"{len(hits)} titles over {op.over} (needs exactly one)")
+                t = hits[0]
+                changed = []
+                if op.text is not None:
+                    changed.append(f"{t.text!r} -> {op.text!r}")
+                    t.text = op.text
+                if op.to is not None:
+                    t.over, t.offset, t.on_word = op.to, 0.0, None
+                    changed.append(f"moved over {op.to}")
+                if op.part is not None:
+                    t.part = None if op.part == "none" else op.part
+                    changed.append(f"part {op.part}")
+                log.append(f"~ title over {op.over}: {', '.join(changed) or 'nothing'}")
         except PlanError as e:
             raise PlanError(f"revision op {n} ({op.op}): {e}") from e
     return p, log
@@ -333,6 +381,8 @@ class Placed:
     rec_out: int
     zoom: str | None
     reason: str
+    show: str | None = None  # set segments: demo | fast | glimpse
+    speed: float | None = None  # set segments: speed of the sped-up part (after rounding to frames)
 
 
 @dataclass
@@ -371,8 +421,18 @@ def check(plan: Plan, d: Digest) -> Check:
             E(f"segments: {s.id} is used twice")
             continue
         used.append(s.id)
-        n = d.tl_frames(seg)
-        r.placed.append(Placed(s.id, s.role, rec, rec + n, s.zoom, s.reason))
+        if seg.kind == "set":
+            pieces = seg_pieces(s, seg, d)
+            n = sum(x[4] for x in pieces)
+            fast = [x[2] for x in pieces if x[3] != "rep"]
+            r.placed.append(Placed(s.id, s.role, rec, rec + n, s.zoom, s.reason, s.show or "fast",
+                                   round(fast[0], 2) if fast else None))
+        else:
+            for k in ("show", "speed", "seconds"):
+                if getattr(s, k) is not None:
+                    E(f"segments: {s.id} is {seg.kind}, '{k}' is only for exercise sets")
+            n = d.tl_frames(seg)
+            r.placed.append(Placed(s.id, s.role, rec, rec + n, s.zoom, s.reason))
         rec += n
     r.frames = rec
 
@@ -428,6 +488,17 @@ def check(plan: Plan, d: Digest) -> Check:
         seg_s = float(Fraction(p.rec_out - p.rec_in) / fps)
         last = plan.segments[-1].id == t.over
         room = seg_s + (plan.hold_end if last else 0)
+        if t.part is not None:
+            seg = d.segment(t.over)
+            ps = seg_pieces(next(s for s in plan.segments if s.id == t.over), seg, d) if seg.kind == "set" else []
+            hit = next((x for x in ps if x[3] == t.part), None)
+            if hit is None:
+                E(f"{where}: {t.over} has no '{t.part}' part" + ("" if seg.kind == "set" else " (not an exercise set)"))
+                continue
+            if t.on_word is not None:
+                E(f"{where}: on_word and part do not go together")
+            room = float(Fraction(hit[4]) / fps) + (plan.hold_end if last and hit is ps[-1] else 0)
+            seg_s = float(Fraction(hit[4]) / fps)
         if t.on_word is not None:
             seg = d.segment(t.over)
             norm = lambda x: "".join(ch for ch in x.lower() if ch.isalnum() or ch == "%")
@@ -512,6 +583,12 @@ def fill_scale(media: MediaInfo, width: int, height: int) -> float | None:
     return s if s > 1.001 else None
 
 
+def seg_pieces(s: PlanSegment, seg: DSegment, d: Digest) -> list[tuple[int, int, float, str, int]]:
+    """How a set segment of the plan plays (vedit.digest.set_pieces with the plan's choices)."""
+    from vedit.timecode import parse_fps
+    return set_pieces(seg, s.show, s.speed, s.seconds, parse_fps(d.sources[seg.source].fps), d.frame_rate, d.workout)
+
+
 def build_timeline(plan: Plan, d: Digest, linked: list[MediaInfo], assets: dict[str, MediaInfo],
                    punch: float = 1.1, push_to: float = 1.06) -> tuple[Timeline, list[Placed]]:
     """V1 from the plan's segments (source-adjacent pieces are joined), b-roll on V2+.
@@ -529,6 +606,25 @@ def build_timeline(plan: Plan, d: Digest, linked: list[MediaInfo], assets: dict[
         media = linked[seg.source]
         rate = media.frame_rate or fps
         start = rec
+        if seg.kind == "set":  # exercise set: the rep at normal speed, sped-up parts; picture only
+            for a, b, sp, tag, n in seg_pieces(s, seg, d):
+                c = Clip(media, "V1", rec, n, src_in=a, name=f"{s.id}_{tag}", speed=sp, video_only=True,
+                         volume_db=-96.0 if media.audio else None)
+                if tag == "rep":
+                    zoom = s.zoom or "push"  # the rep is the moment to look at: a slow push by default
+                    if zoom == "punch":
+                        c.scale = punch
+                    elif zoom == "push" and n > 1:
+                        c.scale_keys = [(0, 1.0), (n - 1, push_to)]
+                    else:
+                        c.scale = 1.0
+                else:
+                    c.scale = punch if s.zoom == "punch" else 1.0  # no rule zooms on sped-up footage
+                tl.clips.append(c)
+                rec += n
+            prev = None
+            placed.append(Placed(s.id, s.role, start, rec, s.zoom, s.reason, s.show or "fast"))
+            continue
         for k, (a, b) in enumerate(seg.clips, 1):
             n = _tl_len(b - a, rate, fps)
             if n <= 0:
@@ -574,6 +670,12 @@ def build_timeline(plan: Plan, d: Digest, linked: list[MediaInfo], assets: dict[
             c.volume_db = -96.0  # b-roll sound off (raise it in Resolve if wanted)
         tl.clips.append(c)
     return tl, placed
+
+
+def describe_show(pc: Placed) -> str:
+    if not pc.show:
+        return ""
+    return pc.show + (f" {pc.speed:g}x" if pc.speed else "")
 
 
 def describe_zoom(z: str | None) -> str:

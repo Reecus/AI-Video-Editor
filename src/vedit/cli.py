@@ -474,6 +474,8 @@ def _write_timeline(cut: Cut, args: argparse.Namespace, words: list | None, drop
     srt_chars = job.captions.srt_max_chars or subs.SRT_MAX_CHARS[job.format]
     srt_rules = subs.CueRules(max_words=max_words) if max_words else subs.SRT_RULES
     srt_cues = subs.build_cues(words, fps, subs.char_layout(srt_chars, 2), srt_rules, tl.duration)
+    if not job.style.subtitles:
+        srt_cues = []  # the job asks for no subtitles at all
 
     renderer = None
     ov_cues: list[subs.Cue] = []
@@ -498,7 +500,9 @@ def _write_timeline(cut: Cut, args: argparse.Namespace, words: list | None, drop
             print(f"      {Path(d.source).name} {fmt_hms(d.src_start)}  '{d.text}'")
         if len(dropped) > 8:
             print(f"      ... and {len(dropped) - 8} more (see the report)")
-    if not words:
+    if not job.style.subtitles:
+        print("  no SRT: the job has style.subtitles off")
+    elif not words:
         print("  ! no words to subtitle" if kind == "subs" else "  no transcript: no subtitles")
 
     if srt_cues:
@@ -552,6 +556,9 @@ def _write_timeline(cut: Cut, args: argparse.Namespace, words: list | None, drop
         project.write_new(srt_path, subs.to_srt(srt_cues, fps))
     js = _save_timeline(cut, xml_path, text, report)
     print(f"\nwrote {xml_path}")
+    credits = _write_credits(out_dir, (arranged.get("music") or {}).get("file"))
+    if credits:
+        print(f"      {credits.name} (music credits for the video description)")
     if srt_cues:
         print(f"      {srt_path.name} (editable subtitles, timeline time)")
     if overlay:
@@ -566,6 +573,43 @@ def _write_timeline(cut: Cut, args: argparse.Namespace, words: list | None, drop
     if getattr(args, "preview", False):
         return _preview(js, args.yes)
     return 0
+
+
+def credits_text(music_file: str | Path) -> str | None:
+    """Music credits for a video description, from a `credits.txt` next to the music file.
+
+    HTML links (as stock sites give them) become plain text with the address after it.
+    """
+    import html
+    import re
+    src = Path(music_file).with_name("credits.txt")
+    if not src.exists():
+        return None
+    raw = src.read_text(encoding="utf-8-sig").strip()
+    links = re.findall(r'<a\s+[^>]*href="([^"]+)"[^>]*>(.*?)</a>', raw, flags=re.S | re.I)
+    plain = html.unescape(re.sub(r"<[^>]+>", "", raw)).strip()
+    lines = [f"Music: {Path(music_file).name}", plain]
+    lines += [f"{html.unescape(text).strip()}: {html.unescape(url)}" for url, text in links]
+    return "\n".join(lines) + "\n"
+
+
+def _write_credits(out_dir: Path, music_file: str | None) -> Path | None:
+    """output/<name>/credits.txt for the music used (never overwritten: credits_v002.txt when it differs)."""
+    if not music_file:
+        return None
+    text = credits_text(music_file)
+    if text is None:
+        print(f"  ! no credits.txt next to {Path(music_file).name}: add the music credit to the description yourself")
+        return None
+    path = out_dir / "credits.txt"
+    n = 1
+    while path.exists():
+        if path.read_text(encoding="utf-8") == text:
+            return path
+        n += 1
+        path = out_dir / f"credits_v{n:03d}.txt"
+    project.write_new(path, text)
+    return path
 
 
 # ---------------------------------------------------------------- zooms
@@ -961,12 +1005,18 @@ def cmd_digest(args: argparse.Namespace) -> int:
         music = {"name": info.name, "duration": round(info.duration, 2), "tempo": g.tempo}
 
     job_file = str(cut.job_path.resolve()) if cut.job_path else None
+    sets, workout = None, None
+    if cut.job.workout.sets:
+        sets = _find_sets(cut, words, args)
+        workout = cut.job.workout.model_dump(exclude={"sets", "min_set"})
     d = dg.build(cut.rj.name, job_file, cut.job, cut.fps, cut.size, cut.infos, keeps, words,
-                 asdict(cut.params), cut.params.min_clip, assets, music, language=tparams.language)
+                 asdict(cut.params), cut.params.min_clip, assets, music, language=tparams.language,
+                 sets=sets, workout=workout)
     text = dg.to_text(d)
-    kinds = {k: sum(s.kind == k for s in d.segments) for k in ("speech", "nonspeech", "untranscribed")}
+    kinds = {k: sum(s.kind == k for s in d.segments) for k in ("speech", "nonspeech", "untranscribed", "set")}
     retakes = sum(1 for s in d.segments if s.retake_of)
-    print(f"\ndigest {d.hash}: {len(d.segments)} segments ({kinds['speech']} speech, {kinds['nonspeech']} no speech, "
+    print(f"\ndigest {d.hash}: {len(d.segments)} segments ({kinds['speech']} speech, "
+          + (f"{kinds['set']} exercise sets, " if kinds["set"] else "") + f"{kinds['nonspeech']} no speech, "
           f"{kinds['untranscribed']} not transcribed), {retakes} possible retake(s), "
           f"{len(d.assets)} asset(s), ~{len(text) // 4} tokens")
     if args.dry_run or args.show:
@@ -981,6 +1031,31 @@ def cmd_digest(args: argparse.Namespace) -> int:
     print(f"next: write the plan to {plan_path} (schema: docs/plan_schema.md), "
           f"then python -m vedit plan {plan_path.relative_to(project.root()).as_posix()}")
     return 0
+
+
+def _find_sets(cut: Cut, words: list, args: argparse.Namespace) -> list[list]:
+    """Exercise sets (vedit.motion) in the wordless stretches of every source."""
+    from vedit import motion as mo
+    rules = dg.SegmentRules()
+    out = []
+    print("\nworkout: looking for exercise sets in the stretches without speech")
+    for m, ws in zip(cut.infos, words):
+        rate = m.frame_rate or cut.fps
+        spoken = [(int(g[0].start * rate), int(g[-1].end * rate) + 1) for g in dg.sentences(ws, rules)] if ws else []
+        stretches = mo.wordless_stretches(spoken, m.frames or 0, round(cut.job.workout.min_set * rate),
+                                          round(rules.edge * rate))
+        if not stretches:
+            out.append([])
+            continue
+        label = f"  {m.name}"
+        fr = mo.frames(m, use_cache=not args.no_cache, on_progress=lambda x, label=label: print(
+            f"\r{label}  reading motion {x * 100:5.1f}%", end="", flush=True))
+        found = [s for st in stretches for s in mo.find_sets(fr, st, rate)]
+        print(f"\r{label}: {len(found)} set(s)" + "".join(
+            f"\n    {fmt_hms(s.a / float(rate))}-{fmt_hms(s.b / float(rate))}  ~{s.reps} reps of {s.period:g}s"
+            for s in found) + " " * 20)
+        out.append(found)
+    return out
 
 
 def _plan_and_digest(path: Path) -> tuple[pl.Plan, dg.Digest]:
@@ -998,7 +1073,10 @@ def _review(path: Path, p: pl.Plan, d: dg.Digest, r: pl.Check) -> None:
     print(f"\n {'#':>2}  {'time':>7}  {'dur':>5}  id    {'role':<9} {'zoom':<8} text")
     for i, pc in enumerate(r.placed, 1):
         seg = d.segment(pc.id)
-        text = seg.text if seg.kind == "speech" else f"[{'no speech' if seg.kind == 'nonspeech' else 'not transcribed'}]"
+        if seg.kind == "set":
+            text = f"[set ~{seg.reps} reps: {pl.describe_show(pc)}]"
+        else:
+            text = seg.text if seg.kind == "speech" else f"[{'no speech' if seg.kind == 'nonspeech' else 'not transcribed'}]"
         if len(text) > 60:
             text = text[:57] + "..."
         mark = " ?" if pc.id in flagged else ""
@@ -1028,6 +1106,9 @@ def _review(path: Path, p: pl.Plan, d: dg.Digest, r: pl.Check) -> None:
                 " + hold" if p.hold_end and p.segments[-1].id == t.over else "")
             if t.on_word:
                 when = f"on '{t.on_word}'" + (f" +{t.offset:g}s" if t.offset else "")
+            if t.part:
+                when = f"on its {t.part} part" + (f" +{t.offset:g}s" if t.offset else "")
+                long = f"{t.duration:g}s" if t.duration else f"to the end of the {t.part} part"
             print(f"  \"{t.text}\" ({t.size}) over {t.over} {when}, {long}: {t.reason}")
     if p.hold_end:
         what = "of black" if p.hold == "black" else "holding the last frame"
@@ -1165,9 +1246,14 @@ def _plan_cut(args: argparse.Namespace, p: pl.Plan, d: dg.Digest) -> tuple[Cut, 
         titles = []
         for t in p.titles:
             x = pre[t.over]
-            clip = next(c for c in tl.track("V1") if c.rec_in <= x.rec_in < c.rec_out)
-            titles.append({"text": t.text, "clip": clip.name, "in_clip": x.rec_in - clip.rec_in,
-                           "seg_len": x.rec_out - x.rec_in, "offset": round(t.offset * d.frame_rate),
+            if t.part:  # a part of an exercise set: its own V1 clip
+                clip = next(c for c in tl.track("V1") if c.name == f"{t.over}_{t.part}")
+                in_clip, seg_len = 0, clip.duration
+            else:
+                clip = next(c for c in tl.track("V1") if c.rec_in <= x.rec_in < c.rec_out)
+                in_clip, seg_len = x.rec_in - clip.rec_in, x.rec_out - x.rec_in
+            titles.append({"text": t.text, "clip": clip.name, "in_clip": in_clip,
+                           "seg_len": seg_len, "offset": round(t.offset * d.frame_rate),
                            "duration": round(t.duration * d.frame_rate) if t.duration else None,
                            "last": p.segments[-1].id == t.over, "on_word": t.on_word,
                            })

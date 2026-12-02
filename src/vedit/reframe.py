@@ -248,7 +248,7 @@ def add_backgrounds(tl: Timeline, zoom: float = 1.0) -> int:
             c.frame_scale = round(z, 4)
         tl.clips.append(Clip(c.media, "V0", c.rec_in, c.duration, src_in=c.src_in, name=c.name + BG_SUFFIX,
                              frame_scale=round(fill_factor(c.media, tl.width, tl.height), 4),
-                             volume_db=-96.0 if c.media.audio else None, video_only=True))
+                             volume_db=-96.0 if c.media.audio else None, video_only=True, speed=c.speed))
         n += 1
     return n
 

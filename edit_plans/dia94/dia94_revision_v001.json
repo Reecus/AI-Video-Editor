@@ -1,0 +1,12 @@
+{
+ "base": "dia94_plan_v001.json",
+ "request": "Día 94* is right; S058 is a flat-bench press: '12 Press Plano*' (star = correction); S089 is 13; the 18-minute explanation only if it keeps the pace (it does not: cut)",
+ "ops": [
+  {"op": "title", "over": "S058", "text": "12 Press Plano*"},
+  {"op": "title", "over": "S089", "text": "13 Press Militar"},
+  {"op": "unflag", "id": "S001"},
+  {"op": "unflag", "id": "S058"},
+  {"op": "unflag", "id": "S089"},
+  {"op": "set", "field": "notes", "value": "Exercise footage is picture only (the music carries it); the voice stays on every spoken part. The first rep of each set is found from the picture and gets a slow push-in. The 18-minute explanation (S096-S098, 20 s) stays cut: as background audio it would overlap the spoken summaries, and as its own part it would push the video past 90 s."}
+ ]
+}

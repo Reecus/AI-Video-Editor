@@ -509,3 +509,91 @@ at the sampled frames.
 | 2 | Title drop shadow imported (`shadowColor/Offset/BlurRadius`) | ❌ | user adds it from a template (paste attributes) |
 | 3 | FCPXML title `fontSize` 210/105 gives about the sizes above | ❌ too big | unit differs; titles now sized to 70%/40% of the width for our own renders; user adjusts in Resolve |
 | 4 | Black hold: spine gap at the end, music runs to the end | | |
+
+## 19. Speed changes (workout videos, 2026-12-01)
+
+Exercise sets play their first rep at normal speed and the rest sped up (plan `show: demo`), see
+`vedit.motion` / `vedit.digest.set_pieces`. A sped-up clip (`Clip.speed`) is written as a constant
+FCPXML retime: the clip's local time starts at its media start M and runs at timeline speed, and
+
+```xml
+<asset-clip ... start="M" duration="D" srcEnable="video">
+  <timeMap>
+    <timept time="M" value="M" interp="linear"/>
+    <timept time="M+D" value="M+D*speed" interp="linear"/>
+  </timeMap>
+  <adjust-transform .../> <adjust-volume amount="-96dB"/>
+</asset-clip>
+```
+
+Sped-up and rep clips are picture only (`srcEnable="video"` and -96 dB). The preview renders them with
+`setpts`.
+
+**dia94_edit_v001 (first import, user's render `Dai94_edit1.mov`):** the speed was right, but every
+sped-up clip played from the media's first frame (the watch at 0:00 instead of the set). Matching the
+render's frames to the source showed Resolve takes the in-point as **(clip start - first timept time) x
+speed**; v001 anchored the map at the clip's own start (`time=M value=M`), so that was 0. Since v002
+the map is anchored at the media start A (`time=A value=A`, end point `time=start+duration`,
+`value=A+in+source length`) and `start = A + in/speed`: the same in-point under Resolve's formula and
+under FCPXML's "local time -> media time" reading. Check again on the v002 import.
+
+| # | Check (dia94_edit_v002 import) | Result | Notes |
+|---|-----------------------------|--------|-------|
+| 0 | Sped-up sets show the set (not the watch at the clip start) | | v001: ❌ all from 0:00 |
+
+Earlier checks:
+
+| # | Check (next Resolve import, dia94) | Result | Notes |
+|---|-----------------------------|--------|-------|
+| 1 | Sped-up clips play at the planned speed (Clip Attributes / Retime shows e.g. 600%) and the right part of the set | | |
+| 2 | No gaps or overlaps around the sped-up clips (timeline length = the report's) | | |
+| 3 | Set clips are silent (srcEnable video / -96 dB) | | |
+| 4 | Zooms (push on the rep) and the blurred-background copy (V0) follow the speed | | |
+
+If Resolve ignores `timeMap`, fall back to jump cuts (short pieces of the set at normal speed) in the
+exporter only (rule 7).
+
+## 20. dia94 feedback: Text+ titles, voice under the music (2026-12-02)
+
+The user rendered `dia94_edit_v002` ("pretty good") and changed two things by hand in Resolve. No rebuild;
+recorded here for the next videos.
+
+### Titles as Text+ (or MultiText) instead of Text
+
+Our titles are FCPXML Basic Titles (`<title>` with `Basic Title.moti`), which free Resolve imports as the
+plain **Text** generator (§4): text and font come in, the shadow does not (§18). The user prefers **Text+**
+(Fusion title, or **MultiText**) for more control. What we know and what is open:
+
+- FCPXML has no element for Resolve's Fusion titles; a `<title>` is the only text it carries, and Resolve
+  maps it to Text. Whether a `<title>` whose `ref` names a Resolve generator ("Text+") imports as Text+ is
+  **untested** (same kind of experiment as the blur filter, §17, which failed). Worth one test file.
+- Until then, a manual route: in Resolve make one Text+ title with the look (Montserrat SemiBold, shadow),
+  save it as a template, and put it over each imported Text clip, copying the text. The edit report
+  (`<timeline>_report.md`) lists every title with its text and time to make that quick.
+- Other options if the test fails: titles left out of the FCPXML and only listed (text + timecode) in the
+  report, or titles rendered as a transparent overlay like the caption layer (a render: against the
+  user's "no renders" preference, so only on request).
+
+| # | Check | Result | Notes |
+|---|-------|--------|-------|
+| 1 | A `<title>` referencing a "Text+" effect uid imports as Text+ with its text | | to test |
+
+### Voice level against the music
+
+With the default `music.volume_db: -18` (music under speech) the quiet dia94 voice sat too low; the user
+turned the voice up in Resolve. What can be changed now, per job (no code change):
+
+```yaml
+music:
+  volume_db: -22     # music under speech: lower it for a quiet voice (default -18)
+  gap_db: -8         # music where nobody speaks (sets, pauses)
+  min_gap: 1.5       # s without speech before the music comes back up
+```
+
+or once on the command line: `python -m vedit build <plan> --music-volume -22`.
+
+Not possible yet: **raising the voice itself**. The exporter already writes a level on any clip
+(`Clip.volume_db` -> `<adjust-volume>`), so a job setting such as `voice_db: 4` (gain on the V1 speech
+clips) would be a small addition; Resolve's clip volume goes up to +30 dB per clip. Loudness
+normalisation (measure the speech with FFmpeg `loudnorm`/EBU R128 and set the gain so speech sits at a
+target, e.g. -16 LUFS for shorts) would make it automatic. Both are to do, on request.

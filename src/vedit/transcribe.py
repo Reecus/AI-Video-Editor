@@ -90,6 +90,8 @@ class Transcript:
         for s in self.segments:
             for i, w in enumerate(s.words):
                 out.append(Word(w.start, w.end, w.text, w.prob, seg_end=i == len(s.words) - 1))
+        # in time order: a fix can add words inside the span of a long Whisper segment
+        out.sort(key=lambda w: (w.start, w.end))
         return out
 
     def to_dict(self) -> dict:

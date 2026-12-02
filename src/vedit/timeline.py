@@ -40,6 +40,9 @@ class Clip:
     # FCPXML <filter-video> effects: (effect uid, name, [(param name, value)]). Experimental:
     # which effects free Resolve maps on import is being tested (resolve_notes §17).
     filters: list[tuple[str, str, list[tuple[str, str]]]] = field(default_factory=list)
+    # Playback speed (constant): 4.0 plays 4 source seconds per timeline second (FCPXML timeMap).
+    # The clip's source range is src_in + src_frames(); `duration` stays in timeline frames.
+    speed: float = 1.0
 
     @property
     def rec_out(self) -> int:
@@ -48,9 +51,9 @@ class Clip:
     def src_frames(self, tl_fps: Fraction) -> int:
         """Duration in source frames (differs from `duration` when frame rates differ)."""
         rate = self.media.frame_rate
-        if rate is None or rate == tl_fps:
+        if (rate is None or rate == tl_fps) and self.speed == 1.0:
             return self.duration
-        return round(Fraction(self.duration) * rate / tl_fps)
+        return round(self.duration * self.speed * float((rate or tl_fps) / tl_fps))
 
 
 @dataclass
@@ -157,6 +160,8 @@ def clip_to_dict(c: Clip) -> dict:
         d["role"] = c.role
     if c.video_only:
         d["video_only"] = True
+    if c.speed != 1.0:
+        d["speed"] = c.speed
     return d
 
 
@@ -176,7 +181,7 @@ def timeline_from_dict(d: dict, media: dict[str, MediaInfo]) -> Timeline:
             scale=c.get("scale"), scale_keys=[tuple(k) for k in c.get("scale_keys", [])],
             volume_db=c.get("volume_db"), volume_keys=[tuple(k) for k in c.get("volume_keys", [])],
             role=c.get("role"), frame_scale=c.get("frame_scale"), position=tuple(c.get("position", (0.0, 0.0))),
-            video_only=c.get("video_only", False)))
+            video_only=c.get("video_only", False), speed=c.get("speed", 1.0)))
     tl.markers = [tuple(m) for m in d.get("markers", [])]
     tl.titles = [Title(**t) for t in d.get("titles", [])]
     tl.min_duration = d.get("min_duration", 0)
@@ -192,9 +197,10 @@ def split_clip(c: Clip, at: int, fps: Fraction, names: tuple[str, str] | None = 
         raise ValueError(f"split point {at} is not inside {c.name} ({c.rec_in}-{c.rec_out})")
     k = at - c.rec_in
     rate = c.media.frame_rate
-    src_k = k if rate is None or rate == fps else round(Fraction(k) * rate / fps)
+    src_k = round(k * c.speed * float((rate or fps) / fps))
     a_name, b_name = names or (c.name, c.name)
-    keep = dict(volume_db=c.volume_db, role=c.role, frame_scale=c.frame_scale, position=c.position)
+    keep = dict(volume_db=c.volume_db, role=c.role, frame_scale=c.frame_scale, position=c.position,
+                video_only=c.video_only, speed=c.speed)
     a = Clip(c.media, c.track, c.rec_in, k, c.src_in, a_name, **keep)
     b = Clip(c.media, c.track, at, c.duration - k, c.src_in + src_k, b_name, **keep)
     return a, b

@@ -1,0 +1,60 @@
+{
+ "version": 1,
+ "digest": "313e1d7a",
+ "title": "Día 94: workout in Japan",
+ "story": "Intro (the challenge, why training in Japan is hard, today there is a gym), the empty gym, then the routine in order: each exercise shown once (one rep at normal speed, the rest sped up) followed by its spoken summary as a title; the repeated push-ups only as a glimpse; sign-off and 'Continuará...'.",
+ "segments": [
+  {"id": "S001", "role": "hook", "reason": "the challenge in one line (opening title corrects the day)"},
+  {"id": "S004", "role": "context", "reason": "why training has been hard in Japan; sets up the 'pero hoy'"},
+  {"id": "S008", "role": "context", "reason": "today there is a fitness room and a bit more time"},
+  {"id": "S009", "role": "context", "reason": "ends the sentence of S008 ('voy a aprovechar')"},
+  {"id": "S011", "role": "context", "reason": "'nos tocó solitos': the gym is empty"},
+  {"id": "S017", "role": "broll", "show": "fast", "reason": "walking through the empty gym, sped up (the 'set' is the walking rhythm)"},
+  {"id": "S023", "role": "start", "reason": "'vamos a darle': the workout starts"},
+  {"id": "S026", "role": "exercise", "show": "demo", "reason": "push-ups, first time: one rep at normal speed, the rest at 4x"},
+  {"id": "S029", "role": "summary", "reason": "spoken summary, shown as a title"},
+  {"id": "S041", "role": "exercise", "show": "demo", "seconds": 4.5, "reason": "incline press, first time: one rep, the rest sped up into 4.5 s"},
+  {"id": "S044", "role": "summary", "reason": "spoken summary, shown as a title"},
+  {"id": "S055", "role": "exercise", "show": "demo", "seconds": 4.5, "reason": "flat-bench press, first time: one rep, the rest sped up into 4.5 s"},
+  {"id": "S058", "role": "summary", "reason": "spoken summary, shown as a title"},
+  {"id": "S063", "role": "exercise", "show": "demo", "seconds": 5.5, "reason": "goblet squats, first time: one rep, the long set (1 min) sped up into 5.5 s"},
+  {"id": "S065", "role": "summary", "reason": "spoken summary, shown as a title"},
+  {"id": "S077", "role": "exercise", "show": "glimpse", "reason": "push-ups again: no need to show the form, a 1.5 s glimpse keeps the pace"},
+  {"id": "S079", "role": "summary", "reason": "spoken summary, shown as a title"},
+  {"id": "S086", "role": "exercise", "show": "demo", "seconds": 4.5, "reason": "seated shoulder press, first time: one rep, the rest sped up into 4.5 s"},
+  {"id": "S089", "role": "summary", "reason": "spoken summary, shown as a title"},
+  {"id": "S099", "role": "cta", "reason": "sign-off: '1% mejor cada día, nos vemos en la siguiente'"},
+  {"id": "S100", "role": "outro", "reason": "'desde Japón' closes the sign-off"}
+ ],
+ "cut": [
+  {"ids": ["S002-S003", "S006"], "reason": "pauses in the intro, no speech"},
+  {"ids": ["S005", "S007"], "reason": "itinerary detail: S004 + S008 carry the point"},
+  {"ids": ["S010", "S012-S016", "S018-S022", "S024-S025"], "reason": "walking around, setting up the camera, the watch"},
+  {"ids": ["S027-S028", "S030-S040"], "reason": "rest and moving the bench between sets"},
+  {"ids": ["S042-S043", "S045-S054"], "reason": "rest and changing the bench to flat"},
+  {"ids": ["S056-S057", "S059-S062"], "reason": "rest and getting the dumbbell for the squats"},
+  {"ids": ["S064", "S066-S076"], "reason": "rest, camera handling"},
+  {"ids": ["S078", "S080-S085"], "reason": "rest and setting the bench upright"},
+  {"ids": ["S087-S088", "S090-S095"], "reason": "end of the workout clip, camera handling"},
+  {"ids": ["S096-S098"], "reason": "the explanation of the 18 minutes (people arrived) is long for the short; the sign-off carries the ending"}
+ ],
+ "titles": [
+  {"text": "DÍA 94*", "over": "S001", "on_word": "93", "duration": 3.0, "size": "large", "reason": "opening title: corrects the 'día 93' he says (as in the dia93 edit)"},
+  {"text": "20 Lagartijas", "over": "S029", "reason": "exercise summary"},
+  {"text": "13 Press Inclinado", "over": "S044", "reason": "exercise summary"},
+  {"text": "12 Press Militar", "over": "S058", "reason": "exercise summary (what Whisper hears)"},
+  {"text": "20 Goblet Squats 16 Kg", "over": "S065", "reason": "exercise summary"},
+  {"text": "15 Lagartijas", "over": "S079", "reason": "exercise summary"},
+  {"text": "3 Press Militar", "over": "S089", "reason": "exercise summary (what Whisper hears)"},
+  {"text": "Continuará...", "over": "S100", "on_word": "Japón", "reason": "end title on the last word, through the 2 s black hold (as in the dia93 edit)"}
+ ],
+ "hold_end": 2.0,
+ "hold": "black",
+ "low_confidence": [
+  {"id": "S001", "note": "he says 'Día 93' but the folder is Día 94: the opening title says DÍA 94* (change it if 93 is right)"},
+  {"id": "S058", "note": "Whisper hears '12 press militar', but the set (S055) is on a flat bench: maybe '12 press plano'?"},
+  {"id": "S089", "note": "Whisper hears '3 press militar'; the set (S086) has ~16 movements: maybe 13?"},
+  {"id": "S017", "note": "the gym walk-through sped up: keep, or cut for 2 s less?"}
+ ],
+ "notes": "Exercise footage is picture only (the music carries it); the voice stays on every spoken part. The first rep of each set is found from the picture and gets a slow push-in."
+}

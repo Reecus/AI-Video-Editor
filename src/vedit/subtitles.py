@@ -73,13 +73,13 @@ def retime(tl: Timeline, words_by_source: dict[str, list[Word]]) -> tuple[list[T
             continue
         rate = c.media.frame_rate or fps
         s0 = float(Fraction(c.src_in) / rate)
-        s1 = s0 + float(Fraction(c.duration) / fps)  # plays at normal speed
+        s1 = s0 + float(Fraction(c.src_frames(fps)) / rate)
         for i, w in enumerate(words):
             mid = (w.start + w.end) / 2
             if not (s0 <= mid < s1):
                 continue
-            a = c.rec_in + round((max(w.start, s0) - s0) * fps)
-            b = c.rec_in + round((min(w.end, s1) - s0) * fps)
+            a = c.rec_in + round((max(w.start, s0) - s0) * fps / c.speed)
+            b = c.rec_in + round((min(w.end, s1) - s0) * fps / c.speed)
             a = min(max(a, c.rec_in), c.rec_out - 1)
             b = min(max(b, a + 1), c.rec_out)
             out.append(TlWord(a, b, w.text, w.prob, c.media.path, w.start, w.seg_end))

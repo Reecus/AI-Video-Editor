@@ -241,7 +241,7 @@ def peak_candidates(tl: Timeline, envs: dict[str, Envelope], p: ZoomParams) -> l
             continue
         rate = c.media.frame_rate or fps
         s0 = float(Fraction(c.src_in) / rate)
-        s1 = s0 + float(Fraction(c.duration) / fps)
+        s1 = s0 + float(Fraction(c.src_frames(fps)) / rate)
         k0, k1 = int(-(-s0 // env.step)), int(s1 / env.step)
         for k in range(k0, k1):
             v = env.at(k)
@@ -250,7 +250,7 @@ def peak_candidates(tl: Timeline, envs: dict[str, Envelope], p: ZoomParams) -> l
             onset = k
             while onset > k0 and k - onset < 8 and env.at(onset - 1) > base + 2:
                 onset -= 1
-            frame = c.rec_in + round((onset * env.step - s0) * fps)
+            frame = c.rec_in + round((onset * env.step - s0) * fps / c.speed)
             out.append(Emphasis(min(max(frame, c.rec_in), c.rec_out - 1), None, round(v - base, 1),
                                 f"loudness peak (+{v - base:.0f} dB)"))
     return out

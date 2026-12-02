@@ -30,6 +30,10 @@ Resolve import findings: [docs/resolve_notes.md](docs/resolve_notes.md).
 - Transcription: faster-whisper on the RTX 5060 (CUDA 12 DLLs from the `nvidia-*-cu12` pip wheels,
   loaded by `vedit.transcribe`). Audio is decoded with FFmpeg, never PyAV (PyAV 19 breaks faster-whisper's decoder).
 - Beats: librosa (`pip install -e .[music]`, Python 3.14 wheels exist). Audio always decoded with FFmpeg.
+- Workout videos (`workout.sets: true` in the job): sets found from the picture (vedit.motion: repeating
+  movement, numpy; DJI `.LRF` low-res files are read when they match), digest `set` segments the plan shows as
+  `demo` (1 rep at normal speed + rest sped up) / `fast` / `glimpse`. Speed = FCPXML `timeMap` (resolve_notes §19).
+  Music credits: `credits.txt` next to the music file -> `output/<name>/credits.txt`.
 - Reframing (landscape footage on portrait timelines): default `blur` = picture at fit x `reframe_zoom` (2) over a frame-filling copy of
   the same clip on the track below (blur added by the user in Resolve; never render backgrounds). Optional `face`
   (OpenCV 4.x, `.[reframe]`). FCPXML position: 1% of frame height (resolve_notes §15-16).

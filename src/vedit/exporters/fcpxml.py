@@ -189,7 +189,18 @@ class _Builder:
         if c.media.kind == "image":
             return Fraction(0)
         rate = c.media.frame_rate or self.tl.fps
+        if self.retimed(c):  # local time of a sped-up clip: see timemap_xml
+            return self.asset_start(c.media) + Fraction(c.src_in) / rate / self.exact_speed(c)
         return self.asset_start(c.media) + Fraction(c.src_in) / rate
+
+    @staticmethod
+    def retimed(c: Clip) -> bool:
+        return c.speed != 1.0 and c.media.kind == "video"
+
+    def exact_speed(self, c: Clip) -> Fraction:
+        """Source seconds per timeline second, exactly (source frames / timeline frames)."""
+        rate = c.media.frame_rate or self.tl.fps
+        return Fraction(c.src_frames(self.tl.fps), c.duration) * self.tl.fps / rate
 
     def adjust_xml(self, c: Clip, ind: str) -> list[str]:
         out = []
@@ -224,6 +235,25 @@ class _Builder:
             out.append(f'{ind}<adjust-volume amount="{c.volume_db:g}dB"/>')
         return out
 
+    def timemap_xml(self, c: Clip, ind: str) -> list[str]:
+        """Constant speed change (Clip.speed), anchored at the media's start A (resolve_notes §19).
+
+        Local time A maps to media A, and local time runs `speed` times slower than the media, so
+        the clip's local start is A + in/speed and its end maps to A + in + source length. Resolve
+        computes the in-point as (start - first timept time) x speed: anchoring the map at the clip's
+        own start (dia94 v001) made every sped-up clip play from the media's first frame.
+        """
+        if not self.retimed(c):
+            return []
+        rate = c.media.frame_rate or self.tl.fps
+        a = self.asset_start(c.media)
+        m = a
+        t_end = self.local_start(c) + Fraction(c.duration) / self.tl.fps
+        v_end = a + Fraction(c.src_in + c.src_frames(self.tl.fps)) / rate
+        pt = lambda t, v: (f'{ind}  <timept time="{rt(t, rate, self.tl.fps)}" value="{rt(v, rate, self.tl.fps)}" '  # noqa: E731
+                           f'interp="linear"/>')
+        return [f"{ind}<timeMap>", pt(m, m), pt(t_end, v_end), f"{ind}</timeMap>"]
+
     def clip_xml(
         self, c: Clip, ind: str, offset: Fraction, lane: int | None, children: list[str],
         offset_rate: Fraction | None = None,
@@ -243,7 +273,7 @@ class _Builder:
             attrs.append(f"audioRole={quoteattr(c.role)}")
         if c.video_only and c.media.audio:
             attrs.append('srcEnable="video"')  # its sound is muted as well, in case this is ignored
-        inner = self.adjust_xml(c, ind + "  ") + children + self.filters_xml(c, ind + "  ")  # DTD order
+        inner = self.timemap_xml(c, ind + "  ") + self.adjust_xml(c, ind + "  ") + children + self.filters_xml(c, ind + "  ")  # DTD order
         head = f"{ind}<asset-clip {' '.join(attrs)}"
         return head + (">\n" + "\n".join(inner) + f"\n{ind}</asset-clip>" if inner else "/>")
 

@@ -1,0 +1,2433 @@
+{
+ "name": "dia94",
+ "job_file": "E:\\Proyectos\\AI-Video-Editor\\jobs\\dia94.yaml",
+ "fps": "30000/1001",
+ "format": "portrait",
+ "size": [
+  1080,
+  1920
+ ],
+ "target_duration": 80.0,
+ "language": "es",
+ "brief": "Instagram/TikTok short for day 94 of my daily exercise challenge: a workout. Keep the routine in its recorded (chronological) order. Show each exercise once: one rep at normal speed, then the rest of that set sped up. When an exercise repeats later in the routine, speed it up a lot or show only a short glimpse, so the pace stays fast. After each set I say what I did and how many reps: keep my voice and put it on screen as a title (Title Case, e.g. \"20 Sentadillas\"). No subtitles. Start with the intro, end with the sign-off.",
+ "style": {
+  "pace": "normal",
+  "zooms": "subtle",
+  "captions": "off",
+  "music_sync": "cuts-on-beat",
+  "subtitles": false,
+  "reframe": "blur",
+  "reframe_zoom": 2.0
+ },
+ "silence": {
+  "threshold_db": -35.0,
+  "min_silence": 0.5,
+  "padding": 0.15,
+  "min_clip": 0.3,
+  "audio_stream": 0
+ },
+ "sources": [
+  {
+   "path": "E:\\Proyectos\\Ejercicio\\Dias 91 a 120\\Dia 94\\DJI_20261005193127_0399_D.MP4",
+   "name": "DJI_20261005193127_0399_D.MP4",
+   "hash": "0c855a8a2cf4076e90dfd90c",
+   "fps": "30000/1001",
+   "frames": 1503,
+   "duration": 50.15,
+   "transcribed": true
+  },
+  {
+   "path": "E:\\Proyectos\\Ejercicio\\Dias 91 a 120\\Dia 94\\DJI_20261005193236_0400_D.MP4",
+   "name": "DJI_20261005193236_0400_D.MP4",
+   "hash": "0a523cd131464fd1f231afe5",
+   "fps": "30000/1001",
+   "frames": 1986,
+   "duration": 66.266,
+   "transcribed": true
+  },
+  {
+   "path": "E:\\Proyectos\\Ejercicio\\Dias 91 a 120\\Dia 94\\DJI_20261005193428_0401_D.MP4",
+   "name": "DJI_20261005193428_0401_D.MP4",
+   "hash": "a2960b2ad1121c05f1f8b07c",
+   "fps": "30000/1001",
+   "frames": 19688,
+   "duration": 656.923,
+   "transcribed": true
+  },
+  {
+   "path": "E:\\Proyectos\\Ejercicio\\Dias 91 a 120\\Dia 94\\DJI_20261005195347_0402_D.MP4",
+   "name": "DJI_20261005195347_0402_D.MP4",
+   "hash": "02d16b6d44628886f6f1bcd2",
+   "fps": "30000/1001",
+   "frames": 893,
+   "duration": 29.796,
+   "transcribed": true
+  }
+ ],
+ "segments": [
+  {
+   "id": "S001",
+   "kind": "speech",
+   "source": 0,
+   "span": [
+    0,
+    432
+   ],
+   "clips": [
+    [
+     59,
+     242
+    ]
+   ],
+   "text": "Día 93, viendo si puedo ponerme mamado, haciendo 20 minutos de ejercicio al día.",
+   "words": 14,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S002",
+   "kind": "nonspeech",
+   "source": 0,
+   "span": [
+    263,
+    390
+   ],
+   "clips": [
+    [
+     263,
+     281
+    ],
+    [
+     296,
+     311
+    ],
+    [
+     323,
+     351
+    ],
+    [
+     369,
+     390
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S003",
+   "kind": "nonspeech",
+   "source": 0,
+   "span": [
+    432,
+    497
+   ],
+   "clips": [
+    [
+     432,
+     497
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S004",
+   "kind": "speech",
+   "source": 0,
+   "span": [
+    497,
+    688
+   ],
+   "clips": [
+    [
+     497,
+     688
+    ]
+   ],
+   "text": "Ha sido muy difícil hacer ejercicio en Japón,",
+   "words": 8,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S005",
+   "kind": "speech",
+   "source": 0,
+   "span": [
+    688,
+    947
+   ],
+   "clips": [
+    [
+     688,
+     805
+    ],
+    [
+     817,
+     881
+    ],
+    [
+     886,
+     898
+    ]
+   ],
+   "text": "porque tenemos un itinerario súper puntual,",
+   "words": 6,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S006",
+   "kind": "nonspeech",
+   "source": 0,
+   "span": [
+    947,
+    996
+   ],
+   "clips": [
+    [
+     947,
+     996
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S007",
+   "kind": "speech",
+   "source": 0,
+   "span": [
+    996,
+    1176
+   ],
+   "clips": [
+    [
+     1124,
+     1165
+    ]
+   ],
+   "text": "muy, muy cortito.",
+   "words": 3,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S008",
+   "kind": "speech",
+   "source": 0,
+   "span": [
+    1176,
+    1435
+   ],
+   "clips": [
+    [
+     1184,
+     1422
+    ]
+   ],
+   "text": "Pero hoy estamos en un hall de in, con fitness room, y tenemos un poco más de tiempo, entonces voy",
+   "words": 20,
+   "low": 3,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S009",
+   "kind": "speech",
+   "source": 0,
+   "span": [
+    1435,
+    1503
+   ],
+   "clips": [
+    [
+     1440,
+     1484
+    ]
+   ],
+   "text": "a aprovechar.",
+   "words": 2,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S010",
+   "kind": "nonspeech",
+   "source": 1,
+   "span": [
+    0,
+    67
+   ],
+   "clips": [
+    [
+     0,
+     67
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S011",
+   "kind": "speech",
+   "source": 1,
+   "span": [
+    67,
+    123
+   ],
+   "clips": [
+    [
+     67,
+     123
+    ]
+   ],
+   "text": "nos tocó solitos",
+   "words": 3,
+   "low": 1,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S012",
+   "kind": "nonspeech",
+   "source": 1,
+   "span": [
+    123,
+    321
+   ],
+   "clips": [
+    [
+     123,
+     321
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S013",
+   "kind": "nonspeech",
+   "source": 1,
+   "span": [
+    321,
+    519
+   ],
+   "clips": [
+    [
+     321,
+     519
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S014",
+   "kind": "nonspeech",
+   "source": 1,
+   "span": [
+    519,
+    716
+   ],
+   "clips": [
+    [
+     519,
+     716
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S015",
+   "kind": "nonspeech",
+   "source": 1,
+   "span": [
+    716,
+    914
+   ],
+   "clips": [
+    [
+     716,
+     914
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S016",
+   "kind": "nonspeech",
+   "source": 1,
+   "span": [
+    914,
+    1112
+   ],
+   "clips": [
+    [
+     914,
+     1112
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S017",
+   "kind": "set",
+   "source": 1,
+   "span": [
+    1112,
+    1352
+   ],
+   "clips": [
+    [
+     1112,
+     1352
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": [
+    1120,
+    1230
+   ],
+   "period": 3.4,
+   "reps": 2,
+   "score": 0.85
+  },
+  {
+   "id": "S018",
+   "kind": "nonspeech",
+   "source": 1,
+   "span": [
+    1352,
+    1563
+   ],
+   "clips": [
+    [
+     1352,
+     1563
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S019",
+   "kind": "nonspeech",
+   "source": 1,
+   "span": [
+    1563,
+    1775
+   ],
+   "clips": [
+    [
+     1563,
+     1775
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S020",
+   "kind": "nonspeech",
+   "source": 1,
+   "span": [
+    1775,
+    1986
+   ],
+   "clips": [
+    [
+     1775,
+     1986
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S021",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    0,
+    234
+   ],
+   "clips": [
+    [
+     0,
+     234
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S022",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    234,
+    468
+   ],
+   "clips": [
+    [
+     234,
+     468
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S023",
+   "kind": "speech",
+   "source": 2,
+   "span": [
+    468,
+    508
+   ],
+   "clips": [
+    [
+     468,
+     508
+    ]
+   ],
+   "text": "Vamos a darle,",
+   "words": 3,
+   "low": 1,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S024",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    508,
+    664
+   ],
+   "clips": [
+    [
+     508,
+     664
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S025",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    664,
+    821
+   ],
+   "clips": [
+    [
+     664,
+     821
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S026",
+   "kind": "set",
+   "source": 2,
+   "span": [
+    821,
+    1421
+   ],
+   "clips": [
+    [
+     821,
+     1421
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": [
+    832,
+    876
+   ],
+   "period": 1.2,
+   "reps": 17,
+   "score": 0.95
+  },
+  {
+   "id": "S027",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    1421,
+    1625
+   ],
+   "clips": [
+    [
+     1421,
+     1625
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S028",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    1625,
+    1828
+   ],
+   "clips": [
+    [
+     1625,
+     1828
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S029",
+   "kind": "speech",
+   "source": 2,
+   "span": [
+    1828,
+    1907
+   ],
+   "clips": [
+    [
+     1828,
+     1907
+    ]
+   ],
+   "text": "20 lagartijas.",
+   "words": 2,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S030",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    1907,
+    2137
+   ],
+   "clips": [
+    [
+     1907,
+     2137
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S031",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    2137,
+    2367
+   ],
+   "clips": [
+    [
+     2137,
+     2367
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S032",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    2367,
+    2598
+   ],
+   "clips": [
+    [
+     2367,
+     2598
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S033",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    2598,
+    2828
+   ],
+   "clips": [
+    [
+     2598,
+     2828
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S034",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    2828,
+    3058
+   ],
+   "clips": [
+    [
+     2828,
+     3058
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S035",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    3058,
+    3288
+   ],
+   "clips": [
+    [
+     3058,
+     3288
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S036",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    3288,
+    3518
+   ],
+   "clips": [
+    [
+     3288,
+     3518
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S037",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    3518,
+    3748
+   ],
+   "clips": [
+    [
+     3518,
+     3748
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S038",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    3748,
+    3979
+   ],
+   "clips": [
+    [
+     3748,
+     3979
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S039",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    3979,
+    4209
+   ],
+   "clips": [
+    [
+     3979,
+     4209
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S040",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    4209,
+    4439
+   ],
+   "clips": [
+    [
+     4209,
+     4439
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S041",
+   "kind": "set",
+   "source": 2,
+   "span": [
+    4439,
+    5353
+   ],
+   "clips": [
+    [
+     4439,
+     5353
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": [
+    4450,
+    4514
+   ],
+   "period": 1.9,
+   "reps": 16,
+   "score": 0.92
+  },
+  {
+   "id": "S042",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    5353,
+    5505
+   ],
+   "clips": [
+    [
+     5353,
+     5505
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S043",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    5505,
+    5656
+   ],
+   "clips": [
+    [
+     5505,
+     5656
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S044",
+   "kind": "speech",
+   "source": 2,
+   "span": [
+    5656,
+    5714
+   ],
+   "clips": [
+    [
+     5656,
+     5714
+    ]
+   ],
+   "text": "13 press inclinado.",
+   "words": 3,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S045",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    5714,
+    5937
+   ],
+   "clips": [
+    [
+     5714,
+     5937
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S046",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    5937,
+    6160
+   ],
+   "clips": [
+    [
+     5937,
+     6160
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S047",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    6160,
+    6383
+   ],
+   "clips": [
+    [
+     6160,
+     6383
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S048",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    6383,
+    6606
+   ],
+   "clips": [
+    [
+     6383,
+     6606
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S049",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    6606,
+    6830
+   ],
+   "clips": [
+    [
+     6606,
+     6830
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S050",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    6830,
+    7053
+   ],
+   "clips": [
+    [
+     6830,
+     7053
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S051",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    7053,
+    7276
+   ],
+   "clips": [
+    [
+     7053,
+     7276
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S052",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    7276,
+    7499
+   ],
+   "clips": [
+    [
+     7276,
+     7499
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S053",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    7499,
+    7722
+   ],
+   "clips": [
+    [
+     7499,
+     7722
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S054",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    7722,
+    7945
+   ],
+   "clips": [
+    [
+     7722,
+     7945
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S055",
+   "kind": "set",
+   "source": 2,
+   "span": [
+    7945,
+    8859
+   ],
+   "clips": [
+    [
+     7945,
+     8859
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": [
+    7965,
+    8042
+   ],
+   "period": 2.1,
+   "reps": 15,
+   "score": 0.9
+  },
+  {
+   "id": "S056",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    8859,
+    9051
+   ],
+   "clips": [
+    [
+     8859,
+     9051
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S057",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    9051,
+    9242
+   ],
+   "clips": [
+    [
+     9051,
+     9242
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S058",
+   "kind": "speech",
+   "source": 2,
+   "span": [
+    9242,
+    9330
+   ],
+   "clips": [
+    [
+     9242,
+     9330
+    ]
+   ],
+   "text": "12 press militar.",
+   "words": 3,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S059",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    9330,
+    9570
+   ],
+   "clips": [
+    [
+     9330,
+     9570
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S060",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    9570,
+    9810
+   ],
+   "clips": [
+    [
+     9570,
+     9810
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S061",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    9810,
+    10049
+   ],
+   "clips": [
+    [
+     9810,
+     10049
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S062",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    10049,
+    10289
+   ],
+   "clips": [
+    [
+     10049,
+     10289
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S063",
+   "kind": "set",
+   "source": 2,
+   "span": [
+    10289,
+    12072
+   ],
+   "clips": [
+    [
+     10289,
+     12072
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": [
+    10289,
+    10374
+   ],
+   "period": 2.7,
+   "reps": 22,
+   "score": 0.96
+  },
+  {
+   "id": "S064",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    12072,
+    12194
+   ],
+   "clips": [
+    [
+     12072,
+     12194
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S065",
+   "kind": "speech",
+   "source": 2,
+   "span": [
+    12194,
+    12286
+   ],
+   "clips": [
+    [
+     12194,
+     12286
+    ]
+   ],
+   "text": "20 goblet squats, 16 kilos.",
+   "words": 5,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S066",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    12286,
+    12505
+   ],
+   "clips": [
+    [
+     12286,
+     12505
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S067",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    12505,
+    12724
+   ],
+   "clips": [
+    [
+     12505,
+     12724
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S068",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    12724,
+    12944
+   ],
+   "clips": [
+    [
+     12724,
+     12944
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S069",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    12944,
+    13163
+   ],
+   "clips": [
+    [
+     12944,
+     13163
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S070",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    13163,
+    13382
+   ],
+   "clips": [
+    [
+     13163,
+     13382
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S071",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    13382,
+    13601
+   ],
+   "clips": [
+    [
+     13382,
+     13601
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S072",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    13601,
+    13820
+   ],
+   "clips": [
+    [
+     13601,
+     13820
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S073",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    13820,
+    14039
+   ],
+   "clips": [
+    [
+     13820,
+     14039
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S074",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    14039,
+    14259
+   ],
+   "clips": [
+    [
+     14039,
+     14259
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S075",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    14259,
+    14478
+   ],
+   "clips": [
+    [
+     14259,
+     14478
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S076",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    14478,
+    14697
+   ],
+   "clips": [
+    [
+     14478,
+     14697
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S077",
+   "kind": "set",
+   "source": 2,
+   "span": [
+    14697,
+    15327
+   ],
+   "clips": [
+    [
+     14697,
+     15327
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": [
+    14697,
+    14749
+   ],
+   "period": 1.2,
+   "reps": 18,
+   "score": 0.95
+  },
+  {
+   "id": "S078",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    15327,
+    15457
+   ],
+   "clips": [
+    [
+     15327,
+     15457
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S079",
+   "kind": "speech",
+   "source": 2,
+   "span": [
+    15457,
+    15501
+   ],
+   "clips": [
+    [
+     15457,
+     15501
+    ]
+   ],
+   "text": "15 lagartijas.",
+   "words": 2,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S080",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    15501,
+    15716
+   ],
+   "clips": [
+    [
+     15501,
+     15716
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S081",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    15716,
+    15930
+   ],
+   "clips": [
+    [
+     15716,
+     15930
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S082",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    15930,
+    16145
+   ],
+   "clips": [
+    [
+     15930,
+     16145
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S083",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    16145,
+    16360
+   ],
+   "clips": [
+    [
+     16145,
+     16360
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S084",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    16360,
+    16574
+   ],
+   "clips": [
+    [
+     16360,
+     16574
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S085",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    16574,
+    16789
+   ],
+   "clips": [
+    [
+     16574,
+     16789
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S086",
+   "kind": "set",
+   "source": 2,
+   "span": [
+    16789,
+    17973
+   ],
+   "clips": [
+    [
+     16789,
+     17973
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": [
+    16794,
+    16865
+   ],
+   "period": 2.4,
+   "reps": 16,
+   "score": 0.96
+  },
+  {
+   "id": "S087",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    17973,
+    18169
+   ],
+   "clips": [
+    [
+     17973,
+     18169
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S088",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    18169,
+    18366
+   ],
+   "clips": [
+    [
+     18169,
+     18366
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S089",
+   "kind": "speech",
+   "source": 2,
+   "span": [
+    18366,
+    18410
+   ],
+   "clips": [
+    [
+     18366,
+     18410
+    ]
+   ],
+   "text": "3 press militar.",
+   "words": 3,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S090",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    18410,
+    18623
+   ],
+   "clips": [
+    [
+     18410,
+     18623
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S091",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    18623,
+    18836
+   ],
+   "clips": [
+    [
+     18623,
+     18836
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S092",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    18836,
+    19049
+   ],
+   "clips": [
+    [
+     18836,
+     19049
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S093",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    19049,
+    19262
+   ],
+   "clips": [
+    [
+     19049,
+     19262
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S094",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    19262,
+    19475
+   ],
+   "clips": [
+    [
+     19262,
+     19475
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S095",
+   "kind": "nonspeech",
+   "source": 2,
+   "span": [
+    19475,
+    19688
+   ],
+   "clips": [
+    [
+     19475,
+     19688
+    ]
+   ],
+   "text": "",
+   "words": 0,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S096",
+   "kind": "speech",
+   "source": 3,
+   "span": [
+    0,
+    176
+   ],
+   "clips": [
+    [
+     26,
+     173
+    ]
+   ],
+   "text": "Y terminamos, pero",
+   "words": 3,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S097",
+   "kind": "speech",
+   "source": 3,
+   "span": [
+    176,
+    330
+   ],
+   "clips": [
+    [
+     180,
+     330
+    ]
+   ],
+   "text": "esta vez solo hice 18 minutos porque",
+   "words": 7,
+   "low": 2,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S098",
+   "kind": "speech",
+   "source": 3,
+   "span": [
+    330,
+    686
+   ],
+   "clips": [
+    [
+     330,
+     346
+    ],
+    [
+     374,
+     406
+    ],
+    [
+     416,
+     676
+    ]
+   ],
+   "text": "llegó mucha gente y honestamente me dio pena, pero ahí grabé lo que pude,",
+   "words": 14,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S099",
+   "kind": "speech",
+   "source": 3,
+   "span": [
+    686,
+    810
+   ],
+   "clips": [
+    [
+     698,
+     786
+    ]
+   ],
+   "text": "1 % mejor cada día, nos vemos en la siguiente,",
+   "words": 10,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  },
+  {
+   "id": "S100",
+   "kind": "speech",
+   "source": 3,
+   "span": [
+    810,
+    893
+   ],
+   "clips": [
+    [
+     825,
+     893
+    ]
+   ],
+   "text": "desde Japón.",
+   "words": 2,
+   "low": 0,
+   "retake_of": null,
+   "rep": null,
+   "period": 0.0,
+   "reps": 0,
+   "score": 0.0
+  }
+ ],
+ "assets": [],
+ "music": {
+  "name": "grand_project-julia-133094.mp3",
+  "duration": 168.1,
+  "tempo": 120.19
+ },
+ "rescued_words": 5,
+ "workout": {
+  "speed": 4.0,
+  "glimpse": 1.5,
+  "glimpse_speed": 8.0
+ },
+ "left_out_s": 1.13,
+ "version": 1,
+ "hash": "313e1d7a"
+}

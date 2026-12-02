@@ -101,7 +101,7 @@ def extend_limits(tl: Timeline, words_by_source: dict[str, list] | None = None, 
             if nxt:
                 later.append(max(src_out, int((min(nxt) - margin) * rate)))
         limit = min(later, default=c.media.frames if c.media.frames is not None else src_out)
-        out.append(max(0, int(Fraction(limit - src_out) * fps / rate)))
+        out.append(max(0, int(float(Fraction(limit - src_out) * fps / rate) / c.speed)))
     return out
 
 

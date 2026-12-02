@@ -1,0 +1,56 @@
+# Day 94 of the daily exercise challenge: a workout video (sets shown once at normal speed, the rest sped up).
+name: dia94
+sources:
+  - "E:/Proyectos/Ejercicio/Dias 91 a 120/Dia 94/DJI_*.MP4"   # 0399/0400 landscape, 0401/0402 already portrait
+assets:
+  music: "E:/Proyectos/Musica/Top ejercicio/1. Julia - Grand Project/grand_project-julia-133094.mp3"   # Pixabay: credit in the description (credits.txt)
+format: portrait
+target_duration: 80s   # the user wants 60-90 s
+language: es
+
+style:
+  pace: normal
+  zooms: subtle
+  captions: boxed        # subtitles back on: the voice is quiet (user, 2026-12-01)
+  subtitles: true
+  music_sync: cuts-on-beat
+
+# Music level (resolve_notes §20): in edit v002 the voice sat too low under the music at the default
+# -18 dB and was turned up in Resolve. For a rebuild, lower the music under speech:
+# music:
+#   volume_db: -22
+
+# Silent stretches between the spoken summaries are exercise sets (vedit.motion): the plan shows each
+# new exercise as one rep at normal speed + the rest sped up, and repeats sped up or as a short glimpse.
+workout:
+  sets: true
+
+# What Whisper got wrong (applied to every use of the transcript; the cache keeps Whisper's own result).
+# Two summaries were dropped by Whisper's voice filter; their times come from a run without it.
+transcript_fixes:
+  - source: DJI_20261005193428_0401_D.MP4
+    at: [61.3, 63.5]
+    text: "20 lagartijas."
+  - source: DJI_20261005193428_0401_D.MP4
+    at: [407.2, 409.7]
+    text: "20 goblet squats, 16 kilos."
+  - source: DJI_20261005193428_0401_D.MP4
+    at: [308.7, 311.1]   # said "militar", but it is a flat-bench press: the title says "12 Press Plano*" (user)
+    text: "12 press militar."
+  - source: DJI_20261005193428_0401_D.MP4
+    replace: "13 pres inclinado,"
+    text: "13 press inclinado."
+  - source: DJI_20261005193428_0401_D.MP4
+    replace: "15 lagartiges,"
+    text: "15 lagartijas."
+  - source: DJI_20261005193428_0401_D.MP4
+    replace: "3 pres militar."
+    text: "3 press militar."   # it was 13 (user): the title says 13; text kept as heard so digest 313e1d7a stays valid
+
+brief: >
+  Instagram/TikTok short for day 94 of my daily exercise challenge: a workout. Keep the
+  routine in its recorded (chronological) order. Show each exercise once: one rep at normal
+  speed, then the rest of that set sped up. When an exercise repeats later in the routine,
+  speed it up a lot or show only a short glimpse, so the pace stays fast. After each set I say
+  what I did and how many reps: keep my voice and put it on screen as a title (Title Case,
+  e.g. "20 Sentadillas"). No subtitles. Start with the intro, end with the sign-off.

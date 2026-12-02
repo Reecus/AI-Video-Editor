@@ -137,6 +137,17 @@ class MusicSettings(BaseModel):
     max_trim: float | None = Field(None, ge=0)  # s a cut may move earlier (never into speech)
 
 
+class WorkoutSettings(BaseModel):
+    """Exercise videos (see vedit.motion): wordless stretches with repeating movement become `set`
+    segments (kept whole, not silence-cut), with their first rep found from the picture."""
+    model_config = ConfigDict(extra="forbid")
+    sets: bool = False  # find exercise sets in the wordless stretches
+    min_set: float = Field(6.0, gt=0)  # s, shortest stretch searched for a set
+    speed: float = Field(4.0, ge=1.5, le=16)  # default speed of the sped-up part of a set
+    glimpse: float = Field(1.5, gt=0, le=6)  # s on the timeline for a set shown as a glimpse
+    glimpse_speed: float = Field(8.0, ge=1.5, le=16)
+
+
 class TranscriptFix(BaseModel):
     """A correction of what Whisper heard, applied wherever the transcript is used (never in the cache).
 
@@ -170,6 +181,7 @@ class Style(BaseModel):
     # clean | off. It also sets the SRT's timing and words per cue (boxed: one word, 0.13 s later).
     captions: str = "boxed"
     music_sync: Literal["off", "cuts-on-beat", "cuts-on-bar"] = "off"
+    subtitles: bool = True  # False: no SRT (the transcript still drives ducking, zooms and titles)
     # footage of another shape than the timeline (landscape on portrait): the whole picture over a
     # blurred copy of itself (blur, a render), fill the frame following the face (face), centre crop
     # (center), or Resolve's fit with bars (fit)
@@ -195,6 +207,7 @@ class Job(BaseModel):
     captions: CaptionSettings = Field(default_factory=CaptionSettings)
     zooms: ZoomSettings = Field(default_factory=ZoomSettings)
     music: MusicSettings = Field(default_factory=MusicSettings)
+    workout: WorkoutSettings = Field(default_factory=WorkoutSettings)
     transcript_fixes: list[TranscriptFix] = Field(default_factory=list)
     brief: str | None = None
 
@@ -203,7 +216,8 @@ class Job(BaseModel):
     def _src(cls, v):
         return _as_list(v)
 
-    @field_validator("assets", "style", "silence", "edit_copies", "transcribe", "captions", "zooms", "music", mode="before")
+    @field_validator("assets", "style", "silence", "edit_copies", "transcribe", "captions", "zooms", "music", "workout",
+                     mode="before")
     @classmethod
     def _empty_section(cls, v):
         return {} if v is None else v  # a section with every key commented out

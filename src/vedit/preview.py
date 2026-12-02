@@ -146,11 +146,11 @@ def placed(c: Clip, offset: int, tl: Timeline, size: tuple[int, int], label_in: 
 
 def _input(c: Clip, offset: int, dur: int, fps: Fraction) -> list[str]:
     """FFmpeg input args for `dur` timeline frames of clip `c`, starting `offset` frames into it."""
-    secs = _num(dur / float(fps) + 0.05)
+    secs = _num(dur / float(fps) * c.speed + 0.05)
     if c.media.kind == "image":
         return ["-loop", "1", "-framerate", f"{fps.numerator}/{fps.denominator}", "-t", secs, "-i", play_path(c.media)]
     rate = c.media.frame_rate or fps
-    start = Fraction(c.src_in) / rate + Fraction(offset) / fps
+    start = Fraction(c.src_in) / rate + Fraction(offset) / fps * Fraction(c.speed).limit_denominator(10000)
     return ["-ss", _num(float(start)), "-t", secs, "-i", play_path(c.media)]
 
 
@@ -168,11 +168,13 @@ def piece_job(p: Piece, tl: Timeline, size: tuple[int, int], out: Path) -> list[
     last = "base"
     n_in = 0
     sources: dict[tuple, int] = {}
+    speeds: dict[int, float] = {}
 
     def source(c: Clip) -> int:
         nonlocal n_in
-        key = (c.media.path, c.src_in - c.rec_in)  # same media and sync: one decoder
+        key = (c.media.path, c.src_in - c.rec_in, c.speed)  # same media and sync: one decoder
         if key not in sources:
+            speeds[n_in] = c.speed
             args.extend(_input(c, p.rec_in - c.rec_in, p.duration, fps))
             sources[key] = n_in
             n_in += 1
@@ -189,7 +191,9 @@ def piece_job(p: Piece, tl: Timeline, size: tuple[int, int], out: Path) -> list[
     split_left: dict[int, list[str]] = {}
     for i, n in uses.items():
         labels = [f"s{i}_{j}" for j in range(n)]
-        g.append(f"[{i}:v]fps={r},setpts=PTS-STARTPTS" + (f",split={n}" if n > 1 else "") + "".join(f"[{x}]" for x in labels))
+        sp = speeds.get(i, 1.0)
+        head = f"[{i}:v]setpts=(PTS-STARTPTS)/{_num(sp)},fps={r}" if sp != 1.0 else f"[{i}:v]fps={r},setpts=PTS-STARTPTS"
+        g.append(head + (f",split={n}" if n > 1 else "") + "".join(f"[{x}]" for x in labels))
         split_left[i] = labels
     for j, (c, blur, i) in enumerate(order):
         chain, x, y = placed(c, p.rec_in - c.rec_in, tl, size, split_left[i].pop(0), f"l{j}", blur)
