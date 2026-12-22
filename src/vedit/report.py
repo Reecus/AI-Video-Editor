@@ -97,7 +97,9 @@ def to_markdown(r: dict, json_path: Path) -> str:
         segs = plan.get("segments", [])
         out += _table(["#", "segment", "role", "at", "length", "zoom", "why"], [
             [i, s.get("id"), s.get("role", ""), _sec(s.get("rec_in"), fps),
-             _sec(s.get("rec_out", 0) - s.get("rec_in", 0), fps), s.get("zoom") or "", s.get("reason", "")]
+             _sec(s.get("rec_out", 0) - s.get("rec_in", 0), fps),
+             " ".join(x for x in (s.get("zoom") or "", (s.get("show") or "") + (f" {s['speed']:g}x" if s.get("speed") else ""))
+                      if x), s.get("reason", "")]
             for i, s in enumerate(segs, 1)])
         if plan.get("cut"):
             out += ["**Cut**", ""]
@@ -130,6 +132,17 @@ def to_markdown(r: dict, json_path: Path) -> str:
             out += [f"- ! {w_}" for w_ in z["warnings"]] + [""]
 
     m = r.get("music")
+    if m and m.get("playlist"):
+        prm = m.get("params") or {}
+        out += ["## Music (playlist)", "",
+                f"- {prm.get('volume_db')} dB under speech, {prm.get('gap_db')} dB elsewhere, "
+                f"crossfade {m.get('crossfade')} s, fade-out {prm.get('fade_out')} s"
+                + (f", stops at {_sec(m['end_frame'], fps)} (before the outro)" if m.get("end_frame") else "")]
+        for x in m["playlist"]:
+            out.append(f"- `{Path(x['file']).name}` on {x['track']}, {_sec(x['frames'], fps)}")
+            out += [f"  - ! {w_}" for w_ in x.get("warnings", [])]
+        out.append("")
+        m = None
     if m:
         pl_ = m.get("placement") or {}
         b = m.get("beats") or {}

@@ -6,6 +6,12 @@ cache/*
 !cache/.gitkeep
 transcripts/*
 !transcripts/.gitkeep
+edit_plans/*
+!edit_plans/.gitkeep
+# Specific jobs stay local; only the templates (_*.yaml) are committed
+jobs/*
+!jobs/.gitkeep
+!jobs/_*.yaml
 tests/media/
 
 # Python
@@ -22,3 +28,6 @@ __pycache__/
 Thumbs.db
 desktop.ini
 *.egg-info/
+
+# Secrets (API keys)
+.env

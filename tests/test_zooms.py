@@ -92,7 +92,7 @@ def test_split_clip_other_frame_rate():
 
 def test_every_nth_cut_alternates_and_long_clips_push():
     tl = cut_tl(60, 60, 60, 200)
-    zooms = zm.apply(tl, params(emphasis="off"), {})
+    zooms = zm.apply(tl, params(emphasis="off", max_static=0), {})
     v1 = tl.track("V1")
     assert [c.scale for c in v1] == [None, 1.15, None, 1.15]
     assert v1[0].scale_keys == [] and v1[2].scale_keys == []  # 2 s: too short for the slow push
@@ -100,6 +100,31 @@ def test_every_nth_cut_alternates_and_long_clips_push():
     zm.apply(tl, params(emphasis="off"), {})
     assert tl.track("V1")[0].scale_keys == [(0, 1.0), (199, 1.08)]
     assert [z.kind for z in zooms] == ["punch", "punch"]
+
+
+def test_punchy_keeps_something_changing_on_screen():
+    # a punch-in held longer than max_static (6 s) creeps in; long pieces around an emphasis zoom push
+    tl = cut_tl(60, 200)
+    zooms = zm.apply(tl, params(emphasis="off"), {})
+    c = tl.track("V1")[1]
+    assert c.scale is None and c.scale_keys == [(0, 1.15), (199, round(1.15 * 1.08, 4))]
+    assert "creeping in" in zooms[0].reason
+    tl = cut_tl(400)
+    zooms = zm.apply(tl, params(), {0: zm.Emphasis(200, 240, 9, "w")})
+    assert [z.kind for z in zooms] == ["push", "emphasis", "push"]  # 6.6 s before, 5.3 s after
+    assert contiguous(tl)
+
+
+def test_rhythm_punch_skips_short_pieces():
+    # pieces of one shot under 1.5 s (a plank cut by the silence pass): a 1.08 in/out there looks like shake;
+    # they do not count for the rhythm and keep the framing before them (user, dia_94_5: in / out / in
+    # within a second looked like a stutter)
+    tl = cut_tl(30, 30, 20, 30, 30, 60)
+    zooms = zm.apply(tl, params("subtle", emphasis="off"), {})
+    assert [c.scale for c in tl.track("V1")] == [None] * 6 and zooms == []  # one long clip: no punch yet
+    tl = cut_tl(60, 30, 60, 20, 60, 60)
+    zm.apply(tl, params("punchy", emphasis="off"), {})
+    assert [c.scale for c in tl.track("V1")] == [None, None, 1.15, 1.15, None, 1.15]
 
 
 def test_emphasis_cut_splits_clip_and_returns():
@@ -218,7 +243,7 @@ def test_upscale_warning_only_for_small_sources():
 
 def test_zoomed_timeline_exports_transforms():
     tl = cut_tl(300, 60)
-    zm.apply(tl, params(), {0: zm.Emphasis(100, 140, 9, "w")})
+    zm.apply(tl, params(max_static=0), {0: zm.Emphasis(100, 140, 9, "w")})
     assert tl.validate() == []
     root = ET.fromstring(export(tl).split("\n", 2)[2])
     clips = root.findall(".//spine/asset-clip")
@@ -308,3 +333,10 @@ def test_subtitles_with_zooms(vroot, take, monkeypatch):
     assert len(cues) == 20 and cues[0].splitlines()[1].startswith("00:00:00,633")
     # and now `vedit zooms` finds the cached transcript
     assert main(["zooms", str(take), "--name", "z", "--dry-run"]) == 0
+
+
+def test_rhythm_leaves_the_punch_to_a_planned_zoom_next():
+    tl = cut_tl(60, 60, 30, 60)
+    tl.track("V1")[3].scale = 1.15  # the plan's zoom: punch on the next long clip
+    zm.apply(tl, params("punchy", emphasis="off"), {})
+    assert [c.scale for c in tl.track("V1")] == [None, None, None, 1.15]  # the framing changes at the planned cut

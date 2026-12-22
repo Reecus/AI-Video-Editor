@@ -57,8 +57,9 @@ them into frames (`vedit build`). Validation: `python -m vedit plan <file>`.
 | `segments[].reason` | yes | why it is in, at this place |
 | `segments[].zoom` | no | `punch` (fixed punch-in), `push` (slow push-in), `none` (no zoom). Omit it to let the zoom rules decide (usually best) |
 | `segments[].show` | sets only | how an exercise set (`[set: ...]` in the digest) plays: `demo` (the first rep at normal speed, then the rest sped up: a new exercise), `fast` (all sped up, the default), `glimpse` (a short sped-up look from the middle: a repeated exercise). The digest shows each one's length |
-| `segments[].speed` | sets only | speed of the sped-up part, 1.5-16 (default: the job's `workout.speed`, 4; glimpse 8) |
-| `segments[].seconds` | sets only | timeline seconds for the sped-up part (demo/fast: the speed goes up to fit, up to 16x, then the end of the set is left out) or the glimpse length (default 1.5) |
+| `segments[].speed` | sets, work | sets: speed of the sped-up part, 1.5-16 (default: the job's `workout.speed`, 4; glimpse 8). Work: the segment's speed, 1-100 (default: the job's `timelapse.speed`, 8) |
+| `segments[].seconds` | sets, work | sets: timeline seconds for the sped-up part (demo/fast: the speed goes up to fit, up to 16x, then the end of the set is left out) or the glimpse length (default 1.5). Work: the segment's length on the timeline (the speed follows, up to 100x, then its end is left out); not with `speed` |
+| `segments[].trim_start` / `trim_end` | speech, no speech | seconds of the segment's kept material left out at its start / end (0-10): a stumble or false start inside a segment, e.g. `"trim_start": 0.85` for a half-said "ay-" before "Ayer". Subtitles, b-roll and titles follow the shorter segment |
 | `cut[].ids` | yes | IDs or ranges left out |
 | `cut[].reason` | yes | why |
 | `broll[].asset` | yes | `Bnn` (video) or `Inn` (image) |
@@ -67,6 +68,8 @@ them into frames (`vedit build`). Validation: `python -m vedit plan <file>`.
 | `broll[].duration` | no | seconds (default: to the end of the segment, or of the b-roll video) |
 | `broll[].start` | no | seconds into the b-roll video (default 0) |
 | `broll[].fit` | no | `fill` (default: crop to the frame) or `fit` (whole picture, bars) |
+| `broll[].scale` | no | extra scale on top of `fit` (about the frame centre), e.g. `1.92` to make the Day-1 body as tall as today's |
+| `broll[].position` | no | `[x, y]` offset after the scale, in % of the frame's width / height (+x right, +y up), e.g. `[14.5, -1.5]`: lines a shot up with the one next to it (Day 1 vs today's silhouette) |
 | `broll[].reason` | yes | why |
 | `titles[].text` | yes | on-screen text (an editable Basic Title in Resolve, centred, on the track above the picture) |
 | `titles[].over` | yes | a segment of the plan; the title starts with it |
@@ -75,21 +78,43 @@ them into frames (`vedit build`). Validation: `python -m vedit plan <file>`.
 | `titles[].on_word` | no | start when this word of the segment shows as a subtitle (e.g. the last word, for an end title) |
 | `titles[].size` | no | ignored (kept for old plans): every title spans 70% of the width in portrait, 40% in landscape |
 | `titles[].duration` | no | seconds (default: to the end of the segment; for the last segment, through `hold_end`) |
+| `titles[].sub` | no | a smaller second line under the title (45% of its size), the title itself does not move, e.g. `"otra vez..."` under `"DÍA 97"`. Its own Basic Title on the next track, moved down with `adjust-transform` (Resolve import of a title's position not checked yet) |
+| `titles[].sub_offset` | no | seconds after the title starts when `sub` appears (default 0); it ends with the title |
 | `titles[].reason` | yes | why |
 | `hold_end` | no | seconds after the last segment (e.g. under an end title; default 0, max 10). Counts toward the target. The music plays on and fades out |
 | `hold` | no | what the hold shows: `black` (default, the user's choice) or `freeze` (a still of the last frame on V1) |
+| `music_changes` | no | job `music.playlist` only: segment IDs where the next track of `assets.music` starts (crossfade centred there), e.g. `["S014"]` to hand the chill intro track over to the workout track at the watch shot. Without it the tracks play to their end back to back |
+| `timer` | no | workout videos: `{"start": "<watch-start segment>", "end": "<first segment without it, e.g. the after poses>"}` (`end` null = to the end). The timer layer: total time since the watch started (white) and accumulated rest (red), real recorded time (faster in sped-up clips), frozen after the last set. A workout plan without it gets a warning (job `workout.timer: false` turns it off) |
 
 Titles look like the user's dia93 edit: Montserrat SemiBold, white, centred, sized to span 70% of the
 frame width (portrait) or 40% (landscape). Free Resolve keeps the text and font but not the shadow, and
 its size unit differs: the user adjusts titles from a template in Resolve (paste attributes).
+| `hook` | no | talking videos: `{"ids": ["S041"], "reason": "...", "zoom": "punch"}`: a teaser before the first segment. 1-3 **speech** segments from later in the video, played whole (so it starts and ends on a pause), with a punch-in by default (`zoom`: `punch` / `push` / `none`). Each is also in `segments` (it plays again in its place) or in `cut` (it plays only as the teaser). Under 6 s is best (a warning above). B-roll and titles over that segment go to its own place, not the teaser |
 | `low_confidence[]` | no | `{"id", "note"}`: choices the user should check |
 | `notes` | no | anything else for the user |
 
 The speaker's audio keeps playing under b-roll (b-roll sound is muted).
+**Work segments** (`[work: ...]` in the digest, job `timelapse.enabled`): build / process footage
+without speech, kept whole (no silence cut) in pieces of at most `timelapse.chunk` s. The digest gives
+each one's length at normal speed, how much moves in it (`motion`: still <1, calm <6, busy <15, then very
+busy / camera moving) and how different its end looks from its start (`change`: progress, or a camera
+move), and its length at the default speed. Play each at a `speed` or in `seconds`: still or repetitive
+stretches fast (or cut), detailed or satisfying work slower. They are picture only (the music carries
+them) and get no rule zooms.
+
+**Outro** (job `assets.outro`): a finished clip the build plays whole after the last segment, with its
+own sound; the digest names it, and its length counts toward the target. The music fades out before it
+(job `outro.music_fade`, then `outro.silence` s of quiet). A title over the last segment ends with it.
+
 Exercise sets are picture only (their sound is off, the music carries them); the first rep of a
 `demo` gets a slow push-in unless `zoom` says otherwise, sped-up parts get no rule zooms.
 Music, beat sync, zooms and subtitles are added by the build from the job's
-style; the plan does not place them.
+style; the plan does not place them (only `music_changes`). Subtitles are left out while a title is on
+screen (job `style.subtitles_under_titles: false`, the default).
+
+**Asides** (workout videos, [workout_template.md](workout_template.md)): short jokes and comments are kept
+with `role: "aside"` and listed in `low_confidence` (`aside: keep or cut at preview`): the user decides
+at the preview.
 
 ## Revisions: `edit_plans/<name>/<name>_revision_vNNN.json`
 
@@ -115,11 +140,11 @@ result and writes the next plan version (`--dry-run` to preview).
 | `insert` | `id`, `after` (ID or null = first), `reason`, `role`?, `zoom`? | add a segment (taken out of `cut`) |
 | `move` | `id`, `after` (ID or null = first) | re-order |
 | `replace` | `id`, `by`, `reason` | swap in another segment at the same place (a better take) |
-| `update` | `id`, `role`?, `reason`?, `zoom`? (`rules` = let the rules decide), `show`?, `speed`? (`default`), `seconds`? (`none`) | change a used segment |
+| `update` | `id`, `role`?, `reason`?, `zoom`? (`rules` = let the rules decide), `show`?, `speed`? (`default`), `seconds`? (`none`), `trim_start`? / `trim_end`? (`none`) | change a used segment (set or work: speed / seconds; speech: trims) |
 | `broll_add` | same fields as a `broll` entry | add b-roll |
 | `broll_remove` | `asset`, `over` | remove b-roll |
 | `flag` / `unflag` | `id`, `note` / `id` | low-confidence marks |
-| `set` | `field` (`title`, `story`, `notes`), `value` | change a text field |
-| `title` | `over`, `text`?, `to`? (move it over another segment), `part`? (`none` = the whole segment) | change the title over that segment |
+| `set` | `field` (`title`, `story`, `notes`, `music_changes`, `timer`, `hook`), `value` | change a text field, the music changes (a list of IDs), the timer (`{start, end}` or null) or the hook (`{ids, reason, zoom?}` or null) |
+| `title` | `over`, `text`?, `to`? (move it over another segment), `part`? (`none` = the whole segment), `duration`? (s; `none` = to the segment's / part's end), `sub`? (`none` removes it), `sub_offset`? | change the title over that segment |
 
 Operations apply in order; `after` refers to the plan as it is at that point.

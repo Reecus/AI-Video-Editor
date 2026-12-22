@@ -1,0 +1,47 @@
+# Template for a day of the 20-minute exercise challenge. Copy to jobs/diaNNN.yaml and fill in the
+# <...> parts. Rules for the plan: docs/workout_template.md (read it before planning).
+name: dia<NNN>
+sources:
+  - "E:/Proyectos/Ejercicio/Dias <...>/Dia <NNN>/DJI_*.MP4"   # every clip of the day, in recorded order
+assets:
+  # Day-1 comparison clips (b-roll, sound muted): upper body -> Dia 1, legs -> end of Dia 2 (template table)
+  broll:
+    - "E:/Proyectos/Ejercicio/Dia 1/Dia1-1.mp4"
+    - "E:/Proyectos/Ejercicio/Dia 2/Dia2-1.mp4"
+  # [chill intro, workout track]: the plan's music_changes starts the second one at the watch shot.
+  # Pick the workout track with: python scripts/music_library.py   (flagged tracks are refused)
+  music:
+    - "E:/Proyectos/Musica/Lo-Fi/Hideaway/Hideaway.m4a"
+    - "<an energetic track from E:/Proyectos/Musica>"
+format: portrait
+target_duration: 95s   # published videos: 75-110 s
+language: es
+
+style:
+  pace: normal
+  zooms: subtle
+  captions: boxed                 # one word per box (default)
+  subtitles: true
+  subtitles_under_titles: false   # no subtitles while a title is on screen (default)
+
+music:
+  playlist: true     # intro track, then the workout track (beat sync is off with a playlist)
+  crossfade: 2
+  volume_db: -22     # his voice is quiet: -18 was too loud (dia94)
+
+workout:
+  sets: true
+  # timer: true   # drawn timer layer (white total, red rest); off by default, docs/workout_template.md
+
+# Whisper mistakes, fixed here (never in the cache): replace / at + text / drop
+# transcript_fixes:
+#   - replace: "negartijas"
+#     text: "lagartijas"
+
+brief: >
+  Day <NNN> of my 20-minute exercise challenge, as an Instagram/TikTok short that follows
+  docs/workout_template.md: intro with "DÍA <NNN>", Day-1 comparison, before poses, watch start,
+  every set in recorded order (first rep at normal speed, the rest sped up, repeats faster), a title
+  with the reps over each set, watch end, after poses, sign-off, "Continuará..." on black.
+  Today's focus: <upper body | legs | full body>. Keep my short jokes and comments as asides for me to
+  decide at preview.

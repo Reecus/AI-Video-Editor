@@ -66,6 +66,21 @@ def test_find_sets_finds_the_set_its_period_and_first_rep():
     assert 8 <= s.reps <= 12
 
 
+def test_set_edges_follow_the_picture_not_the_window_grid():
+    """refine_edges grows a set that the window grid cut short, pulls in one that took in walking (a different
+    picture), and does not grow over a long still rest in the start pose."""
+    F = mo.SAMPLE_FPS
+    fr = exercise_frames(seconds=50, start=13.3, end=33.7)
+    fr[: int(9 * F), 3:9, 18:30] = 60
+    fr[: int(9 * F), 25:35, 2:10] = 200  # elsewhere in the room until 9 s, then 4.3 s still in the start pose
+    a, b = mo.refine_edges(fr, int(17 * F), int(30 * F), 0, len(fr))  # grid too short on both sides
+    assert abs(a / F - 13.3) <= 0.6 and abs(b / F - 33.7) <= 0.6
+    a, b = mo.refine_edges(fr, int(9 * F), int(33.7 * F), 0, len(fr))  # grid took in the walking
+    assert a / F >= 9.0
+    a, b = mo.refine_edges(fr, int(13.3 * F), int(33.7 * F), 0, len(fr))
+    assert b / F <= 33.7 + 0.6  # 16 s still in the start pose after the set: not grown over
+
+
 def test_still_footage_and_short_stretches_have_no_sets():
     still = exercise_frames(start=99, end=99)
     assert mo.find_sets(still, (0, 40 * 30), Fraction(30)) == []
@@ -277,6 +292,21 @@ def test_revision_changes_a_title_text():
     assert "'12 Press Militar' -> '12 Press Plano*'" in log[0]
     with pytest.raises(pl.PlanError):
         pl.apply_revision(p, pl.Revision.model_validate({"ops": [{"op": "title", "over": "S999", "text": "x"}]}))
+
+
+def test_revision_changes_a_title_duration():
+    d = set_digest()
+    p = plan_for(d, show="demo")
+    speech = next(s.id for s in d.segments if s.kind == "speech")
+    p.titles = [pl.PlanTitle(text="Ronda 4", over=speech, duration=4.9, reason="round")]
+    new, log = pl.apply_revision(p, pl.Revision.model_validate(
+        {"ops": [{"op": "title", "over": speech, "duration": 4.8}]}))
+    assert new.titles[0].duration == 4.8 and "duration 4.8 s" in log[0]
+    new, _ = pl.apply_revision(new, pl.Revision.model_validate(
+        {"ops": [{"op": "title", "over": speech, "duration": "none"}]}))
+    assert new.titles[0].duration is None
+    with pytest.raises(Exception):
+        pl.Revision.model_validate({"ops": [{"op": "title", "over": speech, "duration": 0}]})
 
 
 def _rt(s: str) -> Fraction:

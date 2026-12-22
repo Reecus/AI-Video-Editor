@@ -11,9 +11,13 @@ at most one of them):
                      (a hard punch-in on the same continuous shot)
        style "push": keyframes ramp to the scale over `ramp` s, and back
   2. rhythm: every Nth clip gets a fixed punch-in, so consecutive jump cuts
-     alternate framing (this hides the jump).
+     alternate framing (this hides the jump). Clips shorter than `punch_min`
+     are left alone: on short pieces of one shot it reads as camera shake.
   3. slow push: clips longer than `push_min` s that have no zoom get a slow
      keyframed push-in over the whole clip, so long takes do not look static.
+     The same goes for the pieces either side of an emphasis zoom, and a fixed
+     punch-in held longer than `max_static` s keeps creeping in (punchy preset:
+     something changes on screen every few seconds, for viewer retention).
 
 Zooms are written as FCPXML adjust-transform (fixed scale or keyframes), both
 confirmed in free Resolve (resolve_notes §8). Splits keep the source frames
@@ -54,7 +58,7 @@ PRESETS: dict[str, dict] = {
     "punchy": dict(
         punch=1.15, every=2,
         emphasis="auto", emphasis_style="cut", emphasis_scale=1.3, emphasis_db=4.0, emphasis_gap=3.5,
-        hold=2.0, ramp=0.25, push_to=1.08, push_min=4.0,
+        hold=2.0, ramp=0.25, push_to=1.08, push_min=4.0, max_static=6.0,
     ),
 }
 
@@ -81,6 +85,8 @@ class ZoomParams:
     push_to: float  # slow push on long clips ends at this scale (1.0 = off)
     push_min: float  # s, clips at least this long get the slow push
     min_part: float = 0.4  # s, no split leaves a piece shorter than this
+    punch_min: float = 1.5  # s, shorter clips get no rhythm punch (a 1.08 in/out every second looks shaky)
+    max_static: float = 0.0  # s, a fixed punch-in held longer creeps in further (0 = off)
 
     @classmethod
     def from_preset(cls, style: str, **overrides) -> ZoomParams:
@@ -328,31 +334,78 @@ def _emphasis(c: Clip, e: Emphasis, p: ZoomParams, fps: Fraction) -> tuple[list[
     return parts, Zoom(zoomed.name, zoomed.rec_in, zoomed.rec_out, "emphasis", scale=s, reason=e.reason + ", cut")
 
 
+def _push(c: Clip, p: ZoomParams, fps: Fraction, reason: str) -> Zoom | None:
+    """Slow push-in over a long clip without a zoom (in place), or None when it is short."""
+    if p.push_to > 1.0 and c.duration >= round(p.push_min * fps) and c.duration > 1:
+        c.scale_keys = [(0, 1.0), (c.duration - 1, p.push_to)]
+        return Zoom(c.name, c.rec_in, c.rec_out, "push", keys=c.scale_keys, reason=reason)
+    return None
+
+
+def _plan_zoom_next(v1: list[Clip], i: int, short: int) -> bool:
+    """The next long clip after v1[i] already has a fixed zoom from the plan: a rhythm punch on v1[i]
+    would leave no framing change at that cut."""
+    for c in v1[i + 1:]:
+        if c.duration >= short:
+            return c.scale is not None and c.scale > 1.0
+    return False
+
+
 def apply(tl: Timeline, p: ZoomParams, emphases: dict[int, Emphasis]) -> list[Zoom]:
     """Set zooms on the V1 clips of `tl` (in place; emphasis may split clips)."""
     fps = tl.fps
     v1 = tl.track("V1")
     zooms: list[Zoom] = []
     new_v1: list[Clip] = []
+    n_long = 0  # clips long enough to count for the rhythm
+    short = round(p.punch_min * fps)
+
+    def framing_end(clip: Clip | None) -> float:
+        if clip is None:
+            return 1.0
+        if clip.scale_keys:
+            return clip.scale_keys[-1][1]
+        return clip.scale or 1.0
+
     for i, c in enumerate(v1):
         if c.scale is not None or c.scale_keys:  # already has a zoom (e.g. from a plan): leave it
             new_v1.append(c)
             continue
+        if i not in emphases and p.every and c.duration < short:
+            # a short piece (often a filler cut inside a sentence) keeps the framing before it: framing
+            # in / out / in again within a second looks like a stutter (user, dia_94_5 0:37)
+            prev = framing_end(new_v1[-1] if new_v1 else None)
+            if prev > 1.0:
+                c.scale = prev
+                zooms.append(Zoom(c.name, c.rec_in, c.rec_out, "punch", scale=prev,
+                                  reason="short clip: keeps the framing before it"))
+            new_v1.append(c)
+            continue
+        n_long += 1  # emphasis clips count too: they change the framing
         if i in emphases:
             parts, z = _emphasis(c, emphases[i], p, fps)
             new_v1 += parts
             zooms.append(z)
-        elif p.every and i % p.every == p.every - 1:
-            c.scale = p.punch
+            if p.max_static:  # the long pieces either side of the zoom: a slow push too
+                for part in parts:
+                    if part.scale is None and not part.scale_keys:
+                        zp = _push(part, p, fps, "piece around an emphasis zoom")
+                        if zp:
+                            zooms.append(zp)
+        elif p.every and n_long % p.every == 0 and n_long and not _plan_zoom_next(v1, i, short):
+            reason = f"every {p.every}{'nd' if p.every == 2 else 'rd' if p.every == 3 else 'th'} cut"
+            if p.max_static and c.duration > round(p.max_static * fps) and p.push_to > 1.0:
+                c.scale_keys = [(0, p.punch), (c.duration - 1, round(p.punch * p.push_to, 4))]
+                zooms.append(Zoom(c.name, c.rec_in, c.rec_out, "punch", keys=c.scale_keys,
+                                  reason=f"{reason}, creeping in (held over {p.max_static:g}s)"))
+            else:
+                c.scale = p.punch
+                zooms.append(Zoom(c.name, c.rec_in, c.rec_out, "punch", scale=p.punch, reason=reason))
             new_v1.append(c)
-            zooms.append(Zoom(c.name, c.rec_in, c.rec_out, "punch", scale=p.punch,
-                              reason=f"every {p.every}{'nd' if p.every == 2 else 'rd' if p.every == 3 else 'th'} cut"))
-        elif p.push_to > 1.0 and c.duration >= round(p.push_min * fps) and c.duration > 1:
-            c.scale_keys = [(0, 1.0), (c.duration - 1, p.push_to)]
-            new_v1.append(c)
-            zooms.append(Zoom(c.name, c.rec_in, c.rec_out, "push", keys=c.scale_keys,
-                              reason=f"long clip ({float(c.duration / fps):.1f}s)"))
         else:
+            zp = _push(c, p, fps, f"long clip ({float(c.duration / fps):.1f}s)")
+            if zp:
+                zooms.append(zp)
             new_v1.append(c)
     tl.clips = new_v1 + [c for c in tl.clips if c.track != "V1"]
     zooms.sort(key=lambda z: z.rec_in)

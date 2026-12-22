@@ -65,7 +65,7 @@ def test_wrap_balances_two_lines_and_rejects_too_many():
 
 
 def tw(start, end, text, **kw):
-    return S.TlWord(start, end, text, 1.0, kw.pop("source", "a"), 0.0, **kw)
+    return S.TlWord(start, end, text, 1.0, kw.pop("source", "a"), kw.pop("src", float(start / FPS)), **kw)
 
 
 def test_cues_break_on_sentences_gaps_and_size():
@@ -91,6 +91,16 @@ def test_cues_break_at_phrase_end_and_source_change():
     assert len(S.build_cues(words, FPS, S.char_layout(42, 2))) == 2
 
 
+def test_cues_break_across_a_cut_or_a_jump():
+    # a hook from minute 5, then the start of the video: one box each, even with 3 words per box
+    rules = S.CueRules(max_words=3, comma_break_chars=12)
+    words = [tw(0, 10, "sesiones", src=300.0), tw(10, 20, "ejercicio", src=300.4), tw(20, 30, "Hace", src=25.6)]
+    assert [c.text for c in S.build_cues(words, FPS, S.char_layout(42, 2), rules)] == ["sesiones ejercicio", "Hace"]
+    # a silence cut that left out 2 s of the original between two words breaks too
+    words = [tw(0, 10, "yo", src=10.0), tw(10, 20, "me", src=10.4), tw(20, 30, "siento", src=13.0)]
+    assert [c.text for c in S.build_cues(words, FPS, S.char_layout(42, 2), rules)] == ["yo me", "siento"]
+
+
 def test_srt_format():
     cues = [S.Cue(0, 45, [tw(0, 45, "¿Qué")], [[0]]), S.Cue(3600 * 30 + 15, 3600 * 30 + 30, [tw(0, 1, "tal?")], [[0]])]
     assert S.to_srt(cues, FPS) == (
@@ -106,3 +116,45 @@ def test_frames_to_tc():
     from vedit.timecode import frames_to_tc
     assert frames_to_tc(254, Fraction(30000, 1001), start_hours=1) == "01:00:08:14"
     assert frames_to_tc(30 * 61 + 5, FPS) == "00:01:01:05"
+
+
+def test_snap_onsets_moves_early_starts_onto_the_voice():
+    from types import SimpleNamespace
+    # 50 ms windows: noise -55 dB, a word whose voice starts 0.3 s after Whisper's start, at -18 dB
+    db = [-55.0] * 200
+    for k in list(range(26, 40)) + list(range(60, 80)) + list(range(100, 120)):
+        db[k] = -18.0
+    env = SimpleNamespace(db=db, step=0.05)
+    words = [S.TlWord(30, 60, "pero", 1.0, "a", 1.0),  # Whisper: 1.0 s, the voice starts at 1.3 s
+             S.TlWord(90, 110, "bueno", 1.0, "a", 3.0),  # already on the voice
+             S.TlWord(150, 160, "ya", 1.0, "a", 5.0)]  # voice at 5.0 s
+    out, moved = S.snap_onsets(words, {"a": env}, FPS)
+    assert moved == 1 and out[0].start == 39 and out[0].end == 60  # +0.3 s = 9 frames
+    assert out[1] == words[1] and out[2] == words[2]
+    # a stretched word moves onto its voice, but keeps at least 0.12 s
+    late = [S.TlWord(30, 45, "y", 1.0, "a", 1.0)]  # 0.5 s word, its voice from 60% of it (1.3 s)
+    out, _ = S.snap_onsets(late + words[1:], {"a": env}, FPS)
+    assert out[0].start == 39 and out[0].end == 45
+    far = [S.TlWord(30, 40, "y", 1.0, "a", 0.5)]  # voice 0.8 s later: past the word, not moved
+    assert S.snap_onsets(far, {"a": env}, FPS)[0][0].start == 30
+    # the fading tail of the word before (-35 dB) then quiet, then this word's voice at 7.5 s
+    tail = list(db)
+    for k in range(140, 144):
+        tail[k] = -35.0
+    for k in range(150, 160):
+        tail[k] = -18.0
+    de = [S.TlWord(210, 240, "de", 1.0, "a", 7.0)]
+    assert S.snap_onsets(de + words, {"a": SimpleNamespace(db=tail, step=0.05)}, FPS)[0][0].start == 225
+
+
+def test_snap_source_words_puts_a_stretched_word_on_its_voice():
+    from types import SimpleNamespace
+    from vedit.transcribe import Word
+    db = [-55.0] * 120
+    for k in list(range(10, 20)) + list(range(29, 38)) + list(range(60, 70)):
+        db[k] = -18.0
+    env = SimpleNamespace(db=db, step=0.05)
+    # 'mi' stretched over 1.5 s: Whisper starts it at 0.0, its voice is at 1.45 s, then a pause
+    ws = [Word(0.5, 0.9, "hola"), Word(0.0 + 1.0, 2.5, "mi"), Word(3.0, 3.5, "objetivo")]
+    assert S.snap_source_words(ws, env) >= 1
+    assert ws[1].start == 1.45 and ws[1].end == round(1.45 + 0.55, 3)

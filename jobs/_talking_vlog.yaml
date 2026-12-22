@@ -1,0 +1,50 @@
+# Template for a talking-to-camera video (skill talking-vlog). `vedit vlog-job` fills in the <...> parts.
+# Rules for the plan: docs/talking_vlog_template.md (read it before planning).
+name: <NAME>
+sources:
+  - "<SOURCES>"   # every clip, in recorded order (creation_time)
+assets:
+  # b-roll: the user's own clips (a broll/ folder next to the footage) and stock found for approved
+  # opportunities (scripts/stock_search.py -> cache/stock/). Added as the plan asks for them.
+  broll: []
+  images: []
+  # one chill track (Lo-Fi, Kinda chill...): python scripts/music_library.py   (flagged tracks are refused)
+  music:
+    - "<MUSIC>"
+format: <FORMAT>
+resolution: <RESOLUTION>   # the footage's own size in this orientation (never above the source)
+# target_duration: 60s     # asked in phase 1; without one the plan keeps what is worth keeping
+language: es
+
+silence:
+  word_gap: 0.35                  # cut wordless gaps inside sentences: fillers ("eeh") Whisper does not write
+  sentence_gap: 0.5               # finer segments: each repeated take is its own segment (~Sxxx in the digest)
+
+style:
+  pace: fast                      # tight silence cut: viewer retention
+  zooms: punchy                   # emphasis zooms + a change on screen every few seconds
+  captions: boxed
+  subtitles: true
+  subtitles_under_titles: false
+
+captions:
+  max_words: <MAX_WORDS>          # words per box (phrases cut at pauses; 1 = word by word)
+
+zooms:
+  emphasis_style: push            # emphasis zooms ease in / out (user, dia_94_5: "más smooth"), not cut in
+  ramp: 0.3                       # s of each ease
+
+music:
+  volume_db: -24                  # chill bed under the voice, ducked while speaking
+  ducking: true
+
+# Whisper mistakes, fixed here (never in the cache): replace / at + text / drop
+# transcript_fixes:
+#   - replace: "wisper"
+#     text: "Whisper"
+
+brief: >
+  A talking-to-camera video, cut for viewer retention (docs/talking_vlog_template.md): a hook from later
+  in the video at the start, no retakes, fillers or repeated sentences, something new on screen every
+  few seconds (cut, zoom or b-roll), b-roll opportunities where a picture helps the words. No titles or
+  end card unless asked. Topic: <read it from the transcript>.

@@ -227,7 +227,10 @@ def test_rebase_needs_the_same_segments():
     other = dg.Digest.from_dict(d.to_dict())
     other.segments[0].clips = [(20, 50)]  # other silence settings: fine
     assert pl.rebase_problems(p, d, other) == []
-    other.segments[1].text = "Dós."
+    other.segments[1].text = "Dós."  # a transcript fix: fine, and reported
+    assert pl.rebase_problems(p, d, other) == []
+    assert "S002" in pl.rebase_text_changes(d, other)[0]
+    other.segments[1].kind = "silence" if other.segments[1].kind != "silence" else "speech"
     assert "S002" in pl.rebase_problems(p, d, other)[0]
 
 
@@ -259,6 +262,22 @@ def test_build_timeline_joins_continuous_segments_and_places_broll():
     assert b01.scale == pytest.approx(3.1605, abs=1e-3)  # landscape filling a portrait frame
     assert i01.scale is None and i01.duration == 30
     assert tl.validate() == []
+
+
+def test_broll_ending_a_frame_short_is_snapped_to_the_segment_end():
+    d = make_digest(assets=True)
+    linked = [video(), video("D:/F/take2.mp4", 600, h_="h2")]
+    assets = {"B01": video("D:/F/city.mp4", 300, h_="b1")}
+    p0 = pl.Plan.model_validate(plan_dict(d, segments=[{"id": "S004", "reason": "four"}], cut=[]))
+    _, placed = pl.build_timeline(p0, d, linked, assets)
+    n = placed[0].rec_out - placed[0].rec_in
+    for frames in (n - 1, n + 1, n - 3):
+        p = pl.Plan.model_validate(plan_dict(
+            d, segments=[{"id": "S004", "reason": "four"}], cut=[],
+            broll=[{"asset": "B01", "over": "S004", "duration": frames / float(FPS), "reason": "poses"}]))
+        tl, placed = pl.build_timeline(p, d, linked, assets)
+        b = next(c for c in tl.clips if c.name == "B01 over S004")
+        assert b.rec_in + b.duration == placed[0].rec_out  # no stray frame of V1 at the end
 
 
 def test_build_joins_source_adjacent_segments():
@@ -366,3 +385,131 @@ def test_cli_build_refuses_invalid_plan(vroot, take, fake_whisper, capsys):
     out = capsys.readouterr().out
     assert "not accounted for" in out and "not built" in out
     assert not (vroot / "output" / "t").exists()
+
+
+def test_hook_teaser_plays_first_and_again_in_place():
+    d = make_digest(assets=True)
+    linked = [video(), video("D:/F/take2.mp4", 600, h_="h2")]
+    assets = {"B01": video("D:/F/city.mp4", 300, h_="b1"), "I01": image()}
+    p = pl.Plan.model_validate(plan_dict(
+        d, segments=[{"id": "S001", "reason": "one"}, {"id": "S002", "reason": "two"}, {"id": "S004", "reason": "four"}],
+        cut=[{"ids": ["S003"], "reason": "no speech"}, {"ids": ["S005"], "reason": "only as the hook"}],
+        hook={"ids": ["S005", "S004"], "reason": "the punchline first"},
+        broll=[{"asset": "B01", "over": "S004", "reason": "city"}]))
+    r = pl.check(p, d)
+    assert r.ok, r.errors
+    n5, n4 = d.tl_frames(d.segment("S005")), d.tl_frames(d.segment("S004"))
+    assert [(x.id, x.show, x.rec_in) for x in r.placed[:3]] == [("S005", "teaser", 0), ("S004", "teaser", n5),
+                                                                 ("S001", None, n5 + n4)]
+    tl, placed = pl.build_timeline(p, d, linked, assets, punch=1.15)
+    v1 = tl.track("V1")
+    assert [c.name for c in v1][:2] == ["hook_S005", "hook_S004"] and v1[0].scale == 1.15
+    assert v1[0].media.path == "D:/F/take2.mp4"
+    b01 = next(c for c in tl.clips if c.name == "B01 over S004")
+    assert b01.rec_in == placed[-1].rec_in  # the b-roll goes over S004 in its own place, not the teaser
+    assert tl.validate() == []
+    assert r.frames == sum(c.duration for c in v1)
+
+
+def test_hook_errors_and_revision():
+    d = make_digest()
+    p = pl.Plan.model_validate(plan_dict(d, hook={"ids": ["S003"], "reason": "silent"}))
+    assert any("a hook is a spoken line" in e for e in pl.check(p, d).errors)
+    p = pl.Plan.model_validate(plan_dict(d, hook={"ids": ["S004"], "reason": "first"}))
+    assert any("plays twice in a row" in w for w in pl.check(p, d).warnings)
+    rev = pl.Revision.model_validate({"base": "x", "request": "hook", "ops": [
+        {"op": "set", "field": "hook", "value": {"ids": ["S002"], "reason": "funny line first"}}]})
+    q, log = pl.apply_revision(pl.Plan.model_validate(plan_dict(d)), rev)
+    assert q.hook.ids == ["S002"] and pl.check(q, d).ok
+    rev = pl.Revision.model_validate({"base": "x", "request": "no hook", "ops": [
+        {"op": "set", "field": "hook", "value": None}]})
+    assert pl.apply_revision(q, rev)[0].hook is None
+
+
+def test_broll_wanted_checks_revisions_and_placeholders(vroot):
+    from vedit import placeholder as ph
+    d = make_digest()
+    want = {"id": "W1", "over": "S004", "seconds": 1.0, "show": "la app en el móvil", "why": "he names it",
+            "query": "phone app closeup"}
+    p = pl.Plan.model_validate(plan_dict(d, broll_wanted=[want]))
+    r = pl.check(p, d)
+    assert r.ok, r.errors
+    assert not any("W1" in w for w in r.warnings)
+    bad = pl.Plan.model_validate(plan_dict(d, broll_wanted=[dict(want, over="S005"), dict(want, id="X")]))
+    errors = "\n".join(pl.check(bad, d).errors)
+    assert "S005 is not in the plan's segments" in errors and "ids are W1, W2" in errors
+    assert pl.with_placeholders(p) is p  # nothing approved: no cards
+    rev = pl.Revision.model_validate({"base": "x", "request": "yes to W1", "ops": [
+        {"op": "wanted_update", "id": "W1", "approved": True},
+        {"op": "wanted_add", "id": "W2", "over": "S001", "seconds": 0.6, "show": "logo", "why": "brand"}]})
+    q, log = pl.apply_revision(p, rev)
+    assert q.broll_wanted[0].approved and len(q.broll_wanted) == 2
+    assert any("placeholder card" in w for w in pl.check(q, d).warnings)
+    full = pl.with_placeholders(q)
+    assert [(b.asset, b.over, b.duration) for b in full.broll] == [("W1", "S004", 1.0)]
+    card = ph.render_card("t", "W1", "la app en el móvil", (540, 960))
+    assert card.exists() and ph.is_placeholder(card) and not ph.is_placeholder(vroot / "output" / "x.png")
+    assert ph.render_card("t", "W1", "la app en el móvil", (540, 960)) == card  # reused
+    gone, _ = pl.apply_revision(q, pl.Revision.model_validate({"base": "x", "ops": [
+        {"op": "remove", "id": "S004", "reason": "too long"}]}))
+    assert [w.id for w in gone.broll_wanted] == ["W2"]  # its opportunity goes with the segment
+
+
+def test_word_gaps_cut_fillers_inside_a_sentence():
+    from vedit.transcribe import Word
+    rate = Fraction(30)
+    rules = dg.SegmentRules(word_gap=0.35)
+    # words at 1.0-1.5 and 2.5-3.0 s: a 1 s wordless (voiced: 'eeh') gap the silence cut kept
+    ws = [Word(1.0, 1.5, "hola"), Word(2.5, 3.0, "amigos")]
+    clips = dg.trim_word_gaps([(0, 150)], ws, rate, rules)
+    assert clips == [(21, 48), (72, 99)]  # edge 0.3 s before / after, 0.1 s kept next to each word
+    assert dg.trim_word_gaps([(0, 150)], [Word(1.0, 1.5, "a"), Word(1.7, 2.0, "b")], rate, rules) == [(21, 69)]
+
+
+def test_trim_start_and_end_shorten_a_speech_segment():
+    d = make_digest()
+    s4 = d.segment("S004")
+    (a, b), = s4.clips  # one kept piece
+    p = pl.Plan.model_validate(plan_dict(d, segments=[
+        {"id": "S004", "reason": "strong", "trim_start": 0.5, "trim_end": 0.2},
+        {"id": "S001", "reason": "context"}, {"id": "S002", "reason": "context"}]))
+    r = pl.check(p, d)
+    assert r.ok, r.errors
+    n = (b - a) - 15 - 6  # 0.5 s and 0.2 s at 30 fps
+    assert r.placed[0].rec_out == n and r.placed[1].rec_in == n
+    linked = [video(), video("D:/F/take2.mp4", 600, h_="h2")]
+    tl, placed = pl.build_timeline(p, d, linked, {})
+    v1 = tl.track("V1")
+    assert v1[0].src_in == a + 15 and v1[0].duration == n and v1[1].rec_in == n
+    assert [x.rec_in for x in placed] == [x.rec_in for x in r.placed]
+
+
+def test_trim_error_when_nothing_is_left():
+    d = make_digest()
+    p = pl.Plan.model_validate(plan_dict(d, segments=[{"id": "S004", "reason": "strong", "trim_start": 9.0},
+                                                      {"id": "S001", "reason": "ctx"}, {"id": "S002", "reason": "ctx"}]))
+    assert any("leave nothing" in e for e in pl.check(p, d).errors)
+
+
+def test_revision_update_sets_and_clears_a_trim():
+    d = make_digest()
+    p = pl.Plan.model_validate(plan_dict(d))
+    rev = pl.Revision.model_validate({"request": "stumble", "ops": [{"op": "update", "id": "S001", "trim_start": 0.4}]})
+    p2, _ = pl.apply_revision(p, rev)
+    assert next(s for s in p2.segments if s.id == "S001").trim_start == 0.4
+    rev = pl.Revision.model_validate({"request": "undo", "ops": [{"op": "update", "id": "S001", "trim_start": "none"}]})
+    p3, _ = pl.apply_revision(p2, rev)
+    assert next(s for s in p3.segments if s.id == "S001").trim_start is None
+
+
+def test_broll_scale_and_position_line_a_shot_up():
+    d = make_digest(assets=True)
+    linked = [video(), video("D:/F/take2.mp4", 600, h_="h2")]
+    assets = {"B01": video("D:/F/city.mp4", 300, h_="b1"), "I01": image()}
+    p = pl.Plan.model_validate(plan_dict(d, broll=[
+        {"asset": "B01", "over": "S004", "reason": "day 1 lined up", "scale": 1.92, "position": [14.5, -1.5]}]))
+    tl, _ = pl.build_timeline(p, d, linked, assets)
+    c = next(c for c in tl.clips if c.name == "B01 over S004")
+    assert c.frame_scale == 1.92 and c.scale == pytest.approx(3.1605, abs=1e-3)  # fill kept, scale on top
+    assert c.position == pytest.approx((0.145 * 1080, -0.015 * 1920))
+    assert tl.validate() == []

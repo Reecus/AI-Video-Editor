@@ -253,7 +253,7 @@ on the timeline at that frame: drag the subtitle clip so its start snaps to it.
 | 3 | SRT on a subtitle track, cues in sync with the cut (not the raw take) |        | timeline starts at 01:00:00:00 |
 | 4 | Accents / ñ / ¿ correct in both                                       |        |       |
 | 5 | Caption text size and position look right (landscape and portrait)  |        | try `--format portrait` |
-| 7 | FCPXML marker "SRT: drop subtitles here" imported at the first cue    |        | clip marker or timeline marker? |
+| 7 | FCPXML marker "SRT: drop subtitles here" imported at the first cue    | ✘?     | 2026-12-08: `<marker>` inside an asset-clip did not show in Resolve 21.1 (dia95 set check). EDL "Timeline Markers from EDL" is the fallback (scripts/set_check_timeline.py); not yet confirmed |
 | 8 | SRT dropped at that marker: all cues in sync                          |        |       |
 | 6 | Report's dropped words: really cut speech? (dia93: "19" at 0:12.6 of 0056) |   |       |
 
@@ -558,6 +558,15 @@ exporter only (rule 7).
 The user rendered `dia94_edit_v002` ("pretty good") and changed two things by hand in Resolve. No rebuild;
 recorded here for the next videos.
 
+### Multi-line titles (2026-12-15, Resolve import not checked yet)
+
+A title too long for one line at a readable size is wrapped by the build (`vedit.cli._title_layout`: lines
+fill up to 70% of the width, at least ~87 px on a 1080-wide frame, a break before a bracket, e.g.
+"15 Goblet squats" / "(+6 kg)"); a plan title may also carry its own `\n`. The FCPXML writes the break as
+`&#10;` inside the Basic Title's `<text-style>`, centred. **To check at the next import:** does Resolve's
+Text clip show two centred lines (and with what line spacing)? The preview draws them with drawtext
+(`text_align=C`, title text files written with LF: a CRLF shows as an empty line).
+
 ### Titles as Text+ (or MultiText) instead of Text
 
 Our titles are FCPXML Basic Titles (`<title>` with `Basic Title.moti`), which free Resolve imports as the
@@ -596,4 +605,28 @@ Not possible yet: **raising the voice itself**. The exporter already writes a le
 (`Clip.volume_db` -> `<adjust-volume>`), so a job setting such as `voice_db: 4` (gain on the V1 speech
 clips) would be a small addition; Resolve's clip volume goes up to +30 dB per clip. Loudness
 normalisation (measure the speech with FFmpeg `loudnorm`/EBU R128 and set the gain so speech sits at a
-target, e.g. -16 LUFS for shorts) would make it automatic. Both are to do, on request.
+target, e.g. -16 LUFS for shorts) would make it automatic. Both done since 2026-12-02: job `voice_db` and
+`voice_lufs` (§21).
+
+## 21. Build timelapse, music playlist, outro clip (terrario, 2026-12-02)
+
+New for long build videos (job `timelapse`, `music.playlist`, `assets.outro`, `voice_lufs`; plan_schema.md):
+
+- **Work segments** are written like sped-up sets (§19): constant `timeMap`, picture only, -96 dB. Speeds go
+  up to 100x (sets: 16x). Phone footage is often variable frame rate: the in-points of sped-up clips are
+  not frame-exact, which does not matter in a timelapse.
+- **Playlist**: tracks alternate on A2/A3 and overlap by `crossfade` s; each clip carries its share of the
+  ducking curve plus an equal-power fade in/out (volume keyframes, §13).
+- **Outro**: the last V1 clip, whole, with its own sound (`outro.volume_db`). The music stops
+  `outro.silence` s before it, after a `outro.music_fade` s fade.
+- **Voice**: `voice_lufs` measures the speech the plan uses in each source (FFmpeg ebur128) and sets that
+  gain on the source's speech clips (`<adjust-volume>`, at most +30 dB).
+
+| # | Check (terrario_edit_v001 import) | Result | Notes |
+|---|-------------------------------|--------|-------|
+| 1 | Work clips play at their speed (e.g. 40x, 100x) and show the right part of the source | | §19 anchor fix |
+| 2 | Rotated phone clips (rot 180 / portrait) appear upright | | |
+| 3 | Playlist: both music tracks present, crossfades audible, no level jumps | | |
+| 4 | The music fades out and stops before the outro; the outro's own music plays at full level | | |
+| 5 | Speech clips carry their gain (Inspector > Audio > Volume) | | |
+| 6 | Black box PNG (V2) over mod_44 covers the cabinet | | |

@@ -148,7 +148,14 @@ def apply_fixes(t: Transcript, fixes: list) -> list[str]:
             continue
         # flatten to (segment index, word); fixes rebuild the segments from this list
         flat = [(i, w) for i, s in enumerate(t.segments) for w in s.words]
-        if f.at is not None:
+        if getattr(f, "drop", False):
+            a, b = f.at if f.at is not None else (float("-inf"), float("inf"))
+            gone = [w.text for _, w in flat if a <= w.start < b]
+            flat = [(i, w) for i, w in flat if not a <= w.start < b]
+            where = f" {a:g}-{b:g}s" if f.at is not None else ""
+            notes.append(f"{Path(t.source).name}{where}: dropped {len(gone)} word(s)"
+                         + (f" ('{' '.join(gone)[:60]}')" if gone else ""))
+        elif f.at is not None:
             a, b = f.at
             gone = [w.text for _, w in flat if a <= w.start < b]
             new_seg = len(t.segments)
@@ -297,6 +304,7 @@ def transcribe(info: MediaInfo, p: TranscribeParams, use_cache: bool = True, on_
     if use_cache and (hit := cache.load("transcribe", key)) and hit.get("_v") == TRANSCRIBE_VERSION:
         t = Transcript.from_dict(hit)
         t.source, t.cached = info.path, True
+        repair_stretched(t, info, p, use_cache)
         return t
 
     if not info.audio:
@@ -319,7 +327,100 @@ def transcribe(info: MediaInfo, p: TranscribeParams, use_cache: bool = True, on_
                        language_prob=round(float(winfo.language_probability), 3),
                        device=device, seconds=round(time.time() - started, 1))
     cache.save("transcribe", key, {"_v": TRANSCRIBE_VERSION, "params": asdict(p), **t.to_dict()})
+    if info.audio:
+        repair_stretched(t, info, p, use_cache, device=t.device or None)  # the cache keeps Whisper's own result
     return t
+
+
+REPAIR_VERSION = 4
+# What Whisper writes for a window with no clear words in it (a filler, a breath): never speech.
+_HALLUCINATIONS = {_norm(x) for x in (
+    "Gracias.", "Gracias por ver.", "Gracias por ver el video.", "Gracias por ver el vídeo.", "¿Cómo?",
+    "Subtítulos realizados por la comunidad de Amara.org", "Suscríbete", "Música", "Thank you.")}
+
+
+def stretched(w: Word) -> bool:
+    """A word far longer than its letters: Whisper stretched it over a filler ('yyy', 'eeeh') or over
+    a repeated take it left out (it skips repeated phrases; user's dia_94_5: 'ejercicio' 4.7 s hid a
+    whole second take of the sentence)."""
+    letters = sum(c.isalnum() for c in w.text)
+    return w.end - w.start > 0.12 * letters + 0.8
+
+
+def _window_words(model, audio, a: float, b: float, p: TranscribeParams, language: str) -> list[list[Word]]:
+    seg_iter, _ = model.transcribe(
+        audio[int(a * SAMPLE_RATE):int(b * SAMPLE_RATE)], language=language or p.language,
+        beam_size=p.beam_size, word_timestamps=True, vad_filter=False, initial_prompt=p.prompt,
+        condition_on_previous_text=False)
+    out = []
+    for s in seg_iter:
+        ws = [Word(round(a + w.start, 3), round(a + w.end, 3), w.word.strip(), round(float(w.probability), 3))
+              for w in (s.words or []) if w.word.strip()]
+        if ws:
+            out.append(ws)
+    return out
+
+
+def repair_stretched(t: Transcript, info: MediaInfo, p: TranscribeParams, use_cache: bool = True,
+                     run: bool = True, device: str | None = None) -> int:
+    """Re-transcribe each stretched word alone (a few seconds of audio, cached in cache/transcribe_repair/)
+    and put the result in its place: the words Whisper left out (a repeated take: its own phrase, so the
+    digest gives it its own segment and flags the retake) or the same word with its real timing (the
+    filler around it becomes a gap: job silence.word_gap cuts it). `run=False`: cached repairs only.
+    Returns how many words were replaced."""
+    if not t.segments:
+        return 0
+    key = f"{p.cache_key(info.hash)}_r{REPAIR_VERSION}"
+    hit = cache.load("transcribe_repair", key) if use_cache else None
+    if hit is not None:
+        fixes = hit["fixes"]
+    else:
+        targets = [w for s in t.segments for w in s.words if stretched(w)]
+        fixes = []
+        if targets:
+            if not run:
+                return 0
+            audio = decode_audio(info, p.audio_stream)
+            dev = device or p.device
+            if dev == "auto":
+                dev = "cuda" if _cuda_available() else "cpu"
+            model = load_model(p.model, dev, None if dev == "cpu" else p.compute_type)
+            for w in targets:
+                a, b = max(0.0, w.start - 0.1), w.end + 0.1
+                groups = _window_words(model, audio, a, b, p, t.language)
+                groups = [[x for x in g if a - 0.05 <= x.start <= b] for g in groups]
+                groups = [g for g in groups if g]
+                ws = [x for g in groups for x in g]
+                letters = sum(c.isalnum() for c in w.text)
+                short = Word(w.start, round(min(w.end, w.start + 0.1 * letters + 0.25), 3), w.text, w.prob)
+                if (not ws or sum(x.prob for x in ws) / len(ws) < 0.45
+                        or _norm(" ".join(x.text for x in ws)) in _HALLUCINATIONS):
+                    # only a filler / pause around the word: keep it; vedit.subtitles.snap_source_words
+                    # puts it on its voice (which can be at either end of the span) at its own length
+                    continue
+                if _norm(w.text) not in {_norm(x.text) for x in ws} or (ws[0].start - w.start > 0.3 and len(ws) >= 3):
+                    # the word itself is before what Whisper had left out (a take it skipped): keep the
+                    # word, then the rest as its own phrase
+                    short.end = round(min(short.end, ws[0].start), 3)
+                    if short.end > short.start:
+                        groups = [[short]] + groups
+                fixes.append({"word": [w.start, w.end, w.text],
+                              "groups": [[[x.start, x.end, x.text, x.prob] for x in g] for g in groups]})
+        cache.save("transcribe_repair", key, {"_v": REPAIR_VERSION, "file": info.name, "fixes": fixes})
+    done = 0
+    for f in fixes:
+        s0, e0, text = f["word"]
+        for si, s in enumerate(t.segments):
+            i = next((k for k, w in enumerate(s.words) if (w.start, w.end, w.text) == (s0, e0, text)), None)
+            if i is None:
+                continue
+            groups = [[Word(*x) for x in g] for g in f["groups"]]
+            groups[0] = s.words[:i] + groups[0]
+            groups[-1] = groups[-1] + s.words[i + 1:]
+            t.segments[si:si + 1] = [Segment(g[0].start, g[-1].end, " ".join(w.text for w in g), g) for g in groups]
+            done += 1
+            break
+    return done
 
 
 def cached(info: MediaInfo, p: TranscribeParams) -> Transcript | None:
@@ -338,6 +439,9 @@ def cached(info: MediaInfo, p: TranscribeParams) -> Transcript | None:
         if hit and hit.get("_v") == TRANSCRIBE_VERSION:
             t = Transcript.from_dict(hit)
             t.source, t.cached = info.path, True
+            params = TranscribeParams(**{**asdict(p), **{k: v for k, v in (hit.get("params") or {}).items()
+                                                        if k in asdict(p)}})
+            repair_stretched(t, info, params, run=False)  # cached repairs only: never runs Whisper
             return t
     return None
 

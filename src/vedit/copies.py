@@ -174,11 +174,18 @@ def ffmpeg_args(p: CopyPlan, out: Path) -> list[str]:
     return args + ["-f", "mov", str(out)]
 
 
-def verify(src: MediaInfo, copy: MediaInfo) -> list[str]:
+def verify(src: MediaInfo, copy: MediaInfo, profile: str = "edit") -> list[str]:
+    """Problems of a copy against its source. Proxies (playback only, relinked in Resolve) may differ by a
+    frame, as variable-frame-rate sources may. Phone clips with irregular timestamps that are not flagged as
+    VFR (compra_3: 1203 frames over 40.149 s; mod_2: r_frame_rate 120, 1573 frames -> 1575) gain a frame or
+    two in the constant-rate copy: proxies allow 2 frames + 0.1% of the length (only playback uses them)."""
     problems = []
     if copy.frame_rate != src.frame_rate:
         problems.append(f"fps {copy.fps} != source {src.fps}")
     tolerance = 1 if src.vfr else 0
+    if profile == "proxy":  # 0.15 s (mod_45, VFR at 26.658 fps: 929 -> 932) + 0.1% of the length
+        fps = float(src.frame_rate or 30)
+        tolerance = max(tolerance, 2, round(0.15 * fps)) + (src.frames or 0) // 1000
     if abs((copy.frames or 0) - (src.frames or 0)) > tolerance:
         problems.append(f"{copy.frames} frames != source {src.frames}")
     if src.timecode and copy.tc_frames != src.tc_frames:
@@ -223,7 +230,7 @@ def make_copy(p: CopyPlan, on_progress=None) -> MediaInfo:
         raise ToolError(f"ffmpeg failed on {p.source.name}:\n{''.join(err)[-2000:]}")
 
     info = probe(partial, use_cache=False)
-    problems = verify(p.source, info)
+    problems = verify(p.source, info, p.profile)
     if problems:
         partial.unlink(missing_ok=True)
         raise ToolError(f"copy of {p.source.name} failed verification: {'; '.join(problems)}")

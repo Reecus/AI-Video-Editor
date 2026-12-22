@@ -74,6 +74,7 @@ class Title:
     size: float = 105.0  # FCPXML fontSize
     color: str = "1 1 1 1"  # RGBA 0-1
     shadow: bool = True
+    y: float = 0.0  # the text's centre below the frame centre, as a share of the frame height (0 = centred)
 
     @property
     def rec_out(self) -> int:

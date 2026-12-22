@@ -63,6 +63,17 @@ def test_verify_catches_mismatch():
     assert any("fps" in p for p in problems) and any("timecode" in p for p in problems)
 
 
+def test_verify_lets_a_proxy_be_a_few_frames_longer():
+    src = info()
+    src.frames = 1573
+    longer = info()
+    longer.frames = 1575  # mod_2: irregular phone timestamps, 2 frames more in the constant-rate copy
+    assert copies.verify(src, longer, "proxy") == []
+    assert any("frames" in p for p in copies.verify(src, longer, "edit"))
+    longer.frames = 1580  # past 0.15 s + 0.1%
+    assert any("frames" in p for p in copies.verify(src, longer, "proxy"))
+
+
 @pytest.fixture
 def dji_like(tmp_path_factory):
     """2 s, 2560x1440, 10-bit HEVC, 29.97 fps, drop-frame timecode, stereo AAC."""

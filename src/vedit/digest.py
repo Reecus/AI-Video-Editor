@@ -6,6 +6,9 @@ A segment is the unit an edit plan picks, drops and re-orders:
   - nonspeech: kept material without words of at least `nonspeech_min`
     seconds (action, ambience), split into pieces of at most `nonspeech_max`
   - untranscribed: kept material of a source without a transcript
+  - set: an exercise set (workout videos, vedit.motion), kept whole
+  - work: build / process videos (job `timelapse`): everything without speech, kept whole (no silence
+    cut) in pieces of at most `timelapse.chunk` s, with how much moves in it; the plan plays it sped up
 
 Neighbouring speech segments split the pause between them at its midpoint,
 so playing adjacent segments in their original order gives the silence cut,
@@ -39,6 +42,7 @@ from vedit.transcribe import Word
 
 DIGEST_VERSION = 1
 LOW_PROB = 0.5
+OWNED = ("set", "work")  # kinds kept whole (no silence cut) that own exactly their frames
 
 
 @dataclass(frozen=True)
@@ -50,6 +54,18 @@ class SegmentRules:
     nonspeech_max: float = 8.0  # s, longer stretches are split into equal pieces
     edge: float = 0.3  # s of a pause that always stays with the speech next to it
     word_pad: float = 0.08  # s kept around a word the silence cut had removed
+    word_gap: float | None = None  # s: a longer wordless gap between two words of a segment is cut (fillers)
+    gap_pad: float = 0.1  # s of such a gap kept next to each word
+
+    @classmethod
+    def from_job(cls, job) -> SegmentRules:
+        s = getattr(job, "silence", None)
+        kw = {}
+        if s is not None and s.sentence_gap:
+            kw["max_gap"] = s.sentence_gap
+        if s is not None and s.word_gap:
+            kw["word_gap"] = s.word_gap
+        return cls(**kw)
 
 
 @dataclass
@@ -66,7 +82,7 @@ class DSource:
 @dataclass
 class DSegment:
     id: str
-    kind: str  # speech | nonspeech | untranscribed | set (an exercise set, vedit.motion)
+    kind: str  # speech | nonspeech | untranscribed | set (an exercise set, vedit.motion) | work (timelapse)
     source: int  # index into Digest.sources
     span: tuple[int, int]  # source frames [a, b) owned by this segment
     clips: list[tuple[int, int]]  # kept source frames inside the span (what is played)
@@ -79,6 +95,9 @@ class DSegment:
     period: float = 0.0
     reps: int = 0
     score: float = 0.0
+    # work segments: mean picture change between samples 1 s apart, and first-to-last change (vedit.motion)
+    motion: float | None = None
+    change: float | None = None
 
     def frames(self) -> int:
         return sum(b - a for a, b in self.clips)
@@ -116,6 +135,8 @@ class Digest:
     rescued_words: int = 0  # words the silence cut removed, added back to their segment
     workout: dict | None = None  # job.workout when sets were searched (speeds for the set treatments)
     left_out_s: float = 0.0  # short wordless pieces (breaths, noises) not in any segment
+    timelapse: dict | None = None  # job.timelapse when work segments were made (default speed)
+    outro: dict | None = None  # {"name", "path", "hash", "duration", "frames", "fps"}: played after the plan
     version: int = DIGEST_VERSION
     hash: str = ""
 
@@ -191,6 +212,25 @@ def sentences(words: list[Word], rules: SegmentRules) -> list[list[Word]]:
     return groups
 
 
+def trim_word_gaps(clips: list[tuple[int, int]], ws: list[Word], rate: Fraction,
+                   rules: SegmentRules) -> list[tuple[int, int]]:
+    """A speech segment's clips without its fillers: wordless gaps longer than rules.word_gap between
+    two words (gap_pad kept next to each word), and the material before its first / after its last
+    word kept to rules.edge. Fillers are voiced, so the silence cut leaves them in; Whisper writes no
+    word for them."""
+    pad, edge = round(rules.gap_pad * rate), round(rules.edge * rate)
+    a = int(ws[0].start * rate)
+    b = -int(-ws[-1].end * rate // 1)
+    clips = _intersect(clips, a - edge, b + edge)
+    taken = []
+    for w1, w2 in zip(ws, ws[1:]):
+        if w2.start - w1.end > rules.word_gap:
+            x, y = -int(-w1.end * rate // 1) + pad, int(w2.start * rate) - pad
+            if y > x:
+                taken.append((x, y))
+    return _subtract(clips, taken) if taken else clips
+
+
 def _intersect(keeps: list[tuple[int, int]], a: int, b: int) -> list[tuple[int, int]]:
     return [(max(x, a), min(y, b)) for x, y in keeps if min(y, b) > max(x, a)]
 
@@ -228,6 +268,34 @@ def _pack(clips: list[tuple[int, int]], max_len: int) -> list[list[tuple[int, in
     return [g for g in groups if g]
 
 
+@dataclass(frozen=True)
+class WorkSpan:
+    """A wordless stretch kept whole for a timelapse (source frames)."""
+    a: int
+    b: int
+
+
+def work_spans(words: list[Word] | None, frames: int, rate: Fraction, rules: SegmentRules, min_work: float,
+               chunk: float) -> list[WorkSpan]:
+    """Timelapse material of one source: the stretches between spoken sentences (`edge` away from them) of
+    at least `min_work` s (at the clip's start or end, `nonspeech_min` is enough), in even pieces of at most
+    `chunk` s. A source without words is all work."""
+    f = lambda x: round(x * rate)  # noqa: E731
+    edge = f(rules.edge)
+    cores = [(max(0, int(g[0].start * rate)), min(frames, -int(-g[-1].end * rate // 1)))
+             for g in sentences(words or [], rules)]
+    out: list[WorkSpan] = []
+    prev = None
+    for a, b in cores + [(frames, frames)]:
+        x = 0 if prev is None else prev + edge
+        y = frames if a >= frames else a - edge
+        at_edge = prev is None or a >= frames
+        if y - x >= (f(rules.nonspeech_min) if at_edge else f(min_work)):
+            out += [WorkSpan(p, q) for p, q in _split_even(x, y, max(1, f(chunk)))]
+        prev = b if prev is None else max(prev, b)
+    return out
+
+
 def segment_source(words: list[Word] | None, keeps: list[tuple[int, int]], frames: int, rate: Fraction,
                    rules: SegmentRules, min_clip: int = 1, sets: list | None = None) -> tuple[list[dict], int, int]:
     """Segments of one source, in source frames.
@@ -245,10 +313,13 @@ def segment_source(words: list[Word] | None, keeps: list[tuple[int, int]], frame
        has nonspeech_min in total, else left out
     4. sets (vedit.motion.SetInfo, workout videos): kept whole (no silence cut), never split; the
        silence-cut material inside them belongs to no other segment
+    5. work spans (WorkSpan, timelapse) are handled like sets, as kind "work"
     """
     f = lambda s: round(s * rate)  # noqa: E731
     ns_min, ns_max, edge = f(rules.nonspeech_min), max(1, f(rules.nonspeech_max)), f(rules.edge)
 
+    if words is None and sets and all(isinstance(x, WorkSpan) for x in sets):
+        words = []  # timelapse: a source without sound is all work
     if words is None:  # no transcript: the kept pieces themselves
         segs = [{"kind": "untranscribed", "span": g_span, "clips": g, "words": []}
                 for x, y in keeps if y - x >= min_clip
@@ -266,9 +337,9 @@ def segment_source(words: list[Word] | None, keeps: list[tuple[int, int]], frame
         free = _subtract([(s.a, s.b)], cores)  # a set never takes speech
         if free:
             a, b = max(free, key=lambda r: r[1] - r[0])
-            if b - a >= ns_min:
+            if b - a >= (1 if isinstance(s, WorkSpan) else ns_min):
                 set_of[(a, b)] = s
-                items.append((a, b, "set", []))
+                items.append((a, b, "work" if isinstance(s, WorkSpan) else "set", []))
     if set_of:
         keeps = _subtract(keeps, sorted(set_of))
 
@@ -281,8 +352,8 @@ def segment_source(words: list[Word] | None, keeps: list[tuple[int, int]], frame
 
     def boundary(x, y) -> int:
         """Where item x ends and the next item y starts."""
-        if x[2] == "set" or y[2] == "set":
-            return x[1] if x[2] == "set" else y[0]  # a set owns exactly its frames
+        if x[2] in OWNED or y[2] in OWNED:
+            return x[1] if x[2] in OWNED else y[0]  # a set / work span owns exactly its frames
         if (x[2] == "speech") == (y[2] == "speech"):
             return (x[1] + y[0]) // 2  # same kind: split the pause in the middle
         return y[0] if x[2] == "speech" else x[1]  # the pause edge stays with the speech
@@ -292,14 +363,16 @@ def segment_source(words: list[Word] | None, keeps: list[tuple[int, int]], frame
     for i, (a, b, kind, ws) in enumerate(items):
         start = 0 if i == 0 else boundary(items[i - 1], items[i])
         end = frames if i == len(items) - 1 else boundary(items[i], items[i + 1])
-        if kind == "set":
-            out.append({"kind": "set", "span": (a, b), "clips": [(a, b)], "words": [], "set": set_of[(a, b)]})
+        if kind in OWNED:
+            out.append({"kind": kind, "span": (a, b), "clips": [(a, b)], "words": [], "set": set_of[(a, b)]})
             continue
         clips = _intersect(keeps, start, end)
         if kind == "speech":
             clips = [(x, y) for x, y in clips if y > a - edge and x < b + edge]
             clips, n = protect_words(clips, ws, rate, (start, end), f(rules.word_pad), min_clip)
             rescued += n
+            if rules.word_gap and ws:
+                clips = trim_word_gaps(clips, ws, rate, rules)
             mids = [(w.start + w.end) / 2 * rate for w in ws]
             clips = [(x, y) for x, y in clips if y - x >= min_clip or any(x <= m < y for m in mids)]  # no flash clips
         if not clips:
@@ -307,7 +380,7 @@ def segment_source(words: list[Word] | None, keeps: list[tuple[int, int]], frame
         out.append({"kind": kind, "span": (start, end), "clips": clips, "words": ws})
 
     # short wordless leftovers, grouped per pause between speech
-    taken = sorted(c for s in out if s["kind"] != "set" for c in s["clips"])
+    taken = sorted(c for s in out if s["kind"] not in OWNED for c in s["clips"])
     left_out = 0
     group: list[tuple[int, int]] = []
 
@@ -321,7 +394,11 @@ def segment_source(words: list[Word] | None, keeps: list[tuple[int, int]], frame
             left_out += total
         group.clear()
 
+    speech_cores = [(a, b) for a, b, kind, _ in items if kind == "speech"]
     for x, y in _subtract(keeps, taken):
+        if rules.word_gap and any(a <= x and y <= b for a, b in speech_cores):
+            left_out += y - x  # a filler cut out of a sentence: never its own segment
+            continue
         if group and any(group[-1][1] <= a < x for a, _ in cores):
             flush()  # speech between: a new pause
         group.append((x, y))
@@ -385,8 +462,13 @@ def build(name: str, job_file: str | None, job, fps: Fraction, size: tuple[int, 
           silence_params: dict, min_clip_s: float, assets: dict[str, list[MediaInfo]],
           music: dict | None = None, language: str | None = None,
           rules: SegmentRules = SegmentRules(), sets: list[list] | None = None,
-          workout: dict | None = None) -> Digest:
-    """Segment every source and assemble the digest (hash included)."""
+          workout: dict | None = None, timelapse: dict | None = None, activity: list | None = None,
+          outro: dict | None = None) -> Digest:
+    """Segment every source and assemble the digest (hash included).
+
+    timelapse: job.timelapse (enabled) -> work segments; `activity`: per source, a function
+    (start s, end s) -> (motion, change) for them (vedit.motion), or None.
+    """
     sources: list[DSource] = []
     segs: list[DSegment] = []
     rescued = 0
@@ -395,19 +477,25 @@ def build(name: str, job_file: str | None, job, fps: Fraction, size: tuple[int, 
         rate = m.frame_rate or fps
         sources.append(DSource(m.path, m.name, m.hash, f"{rate.numerator}/{rate.denominator}", m.frames or 0,
                                round(m.duration, 3), ws is not None))
+        owned = sets[si] if sets else None
+        if timelapse:
+            owned = work_spans(ws, m.frames or 0, rate, rules, timelapse["min_work"], timelapse["chunk"])
         parts, n_rescued, n_left = segment_source(ws, k, m.frames or 0, rate, rules, max(1, round(min_clip_s * rate)),
-                                                  sets[si] if sets else None)
+                                                  owned)
         rescued += n_rescued
         left_out += float(Fraction(n_left) / rate)
         for p in parts:
             ws_ = p["words"]
-            st = p.get("set")
+            st = p.get("set") if p["kind"] == "set" else None
+            mot = chg = None
+            if p["kind"] == "work" and activity and activity[si]:
+                mot, chg = (round(v, 1) for v in activity[si](float(p["span"][0] / rate), float(p["span"][1] / rate)))
             segs.append(DSegment(
                 id=f"S{len(segs) + 1:03d}", kind=p["kind"], source=si, span=p["span"],
                 clips=p["clips"], text=" ".join(w.text for w in ws_).strip(), words=len(ws_),
                 low=sum(w.prob < LOW_PROB for w in ws_),
                 rep=tuple(st.rep) if st else None, period=st.period if st else 0.0,
-                reps=st.reps if st else 0, score=st.score if st else 0.0,
+                reps=st.reps if st else 0, score=st.score if st else 0.0, motion=mot, change=chg,
             ))
     mark_retakes(segs)
 
@@ -423,6 +511,7 @@ def build(name: str, job_file: str | None, job, fps: Fraction, size: tuple[int, 
         size=tuple(size), target_duration=target, language=language or job.language, brief=(job.brief or "").strip(),
         style=job.style.model_dump(), silence=silence_params, sources=sources, segments=segs,
         assets=dassets, music=music, rescued_words=rescued, left_out_s=round(left_out, 2), workout=workout,
+        timelapse=timelapse, outro=outro,
     )
     d.hash = content_hash(d)
     return d
@@ -437,6 +526,8 @@ def content_hash(d: Digest) -> str:
         "assets": [[a.id, a.hash] for a in d.assets],
         "job": [d.target_duration, d.brief, d.format],
     }
+    if d.outro:  # only when there is one: older digests keep their hash
+        core["outro"] = d.outro["hash"]
     return hashlib.sha1(json.dumps(core, ensure_ascii=False).encode()).hexdigest()[:8]
 
 
@@ -514,6 +605,27 @@ def set_pieces(seg: DSegment, show: str | None, speed: float | None, seconds: fl
     return out
 
 
+WORK_MAX_SPEED = 100.0  # timelapse: Resolve's retime goes far higher; past this a cut is better
+
+
+def work_pieces(seg: DSegment, speed: float | None, seconds: float | None, rate: Fraction, fps: Fraction,
+                timelapse: dict | None = None) -> list[tuple[int, int, float, str, int]]:
+    """How a work segment plays: [(source a, source b, speed, "work", timeline frames)].
+
+    The whole segment at `speed` (default timelapse.speed). `seconds` sets its length on the timeline
+    instead (the speed follows, up to WORK_MAX_SPEED; past that the end of the segment is left out).
+    The speed is adjusted to whole timeline frames.
+    """
+    a, b = seg.clips[0]
+    k = float(fps / rate)
+    sp = speed or (timelapse or {}).get("speed", 8.0)
+    if seconds is not None:
+        sp = min(WORK_MAX_SPEED, (b - a) * k / (seconds * float(fps)))
+        b = min(b, a + int(seconds * float(fps) * sp / k))
+    n = max(1, round((b - a) * k / sp))
+    return [(a, b, (b - a) * k / n, "work", n)]
+
+
 # ---------------------------------------------------------------- text for the LLM
 
 
@@ -523,12 +635,17 @@ def _t(frames: int, rate: Fraction) -> str:
     return f"{int(m)}:{s:04.1f}"
 
 
+def _activity(motion: float) -> str:
+    from vedit.motion import activity_label
+    return activity_label(motion)
+
+
 def to_text(d: Digest) -> str:
     """The compact digest the LLM reads."""
     fps = d.frame_rate
     total = sum(d.tl_frames(s) for s in d.segments)
     raw = sum(s.duration for s in d.sources)
-    kinds = {k: sum(s.kind == k for s in d.segments) for k in ("speech", "nonspeech", "untranscribed", "set")}
+    kinds = {k: sum(s.kind == k for s in d.segments) for k in ("speech", "nonspeech", "untranscribed", "set", "work")}
     style = d.style
     lines = [
         f"# Digest {d.name} (digest {d.hash})",
@@ -543,6 +660,7 @@ def to_text(d: Digest) -> str:
         f"material: {len(d.sources)} source(s), {fmt_hms(raw)} raw -> {fmt_hms(float(total / fps))} after the "
         f"silence cut; {len(d.segments)} segments ({kinds['speech']} speech"
         + (f", {kinds['set']} exercise sets" if kinds["set"] else "")
+        + (f", {kinds['work']} work (timelapse)" if kinds["work"] else "")
         + (f", {kinds['nonspeech']} no speech" if kinds["nonspeech"] else "")
         + (f", {kinds['untranscribed']} not transcribed" if kinds["untranscribed"] else "") + ")",
     ]
@@ -550,6 +668,15 @@ def to_text(d: Digest) -> str:
         lines.append(f"note: {d.rescued_words} quiet word(s) the silence cut removed are kept in their segments")
     if d.left_out_s:
         lines.append(f"note: {d.left_out_s:.1f}s of short wordless pieces (breaths, noises) are not in any segment")
+    if kinds["work"]:
+        sp = (d.timelapse or {}).get("speed", 8.0)
+        lines.append(f"work segments: footage without speech, durations at normal speed; the plan plays each at "
+                     f"`speed` (default {sp:g}x, up to {WORK_MAX_SPEED:g}x) or in `seconds`. motion = how much moves "
+                     "(still <1, calm <6, busy <15, then very busy / camera moving), change = how different the "
+                     "end looks from the start (progress, or a camera move)")
+    if d.outro:
+        lines.append(f"outro: {d.outro['name']} ({d.outro['duration']:.1f}s) plays after the last segment with its own "
+                     "sound, added by the build (it counts toward the target)")
     lines += ["", "## Sources", ""]
     for i, s in enumerate(d.sources, 1):
         ids = [x.id for x in d.segments if x.source == i - 1]
@@ -572,6 +699,11 @@ def to_text(d: Digest) -> str:
             rep_s = float(Fraction(s.rep[1] - s.rep[0]) / rate) if s.rep else 0.0
             lines.append(f"{head}  [set: ~{s.reps} reps of {s.period:.1f}s, first rep {rep_s:.1f}s; "
                          f"demo {est['demo']:.1f}s, fast {est['fast']:.1f}s, glimpse {est['glimpse']:.1f}s]")
+        elif s.kind == "work":
+            n = work_pieces(s, None, None, rate, fps, d.timelapse)[0][4]
+            act = (f"{_activity(s.motion)}, motion {s.motion:g}, change {s.change:g}; "
+                   if s.motion is not None else "")
+            lines.append(f"{head}  [work: {act}{float(Fraction(n) / fps):.1f}s at the default speed]")
         elif s.kind == "nonspeech":
             lines.append(f"{head}  [no speech]")
         else:

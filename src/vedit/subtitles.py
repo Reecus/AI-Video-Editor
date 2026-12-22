@@ -102,6 +102,26 @@ def retime(tl: Timeline, words_by_source: dict[str, list[Word]]) -> tuple[list[T
 # ---------------------------------------------------------------- line layout
 
 
+def outside(words: list[TlWord], spans: list[tuple[int, int]]) -> list[TlWord]:
+    """The words that do not overlap any [start, end) frame span (e.g. while a title is on screen)."""
+    return [w for w in words if not any(a < w.end and w.start < b for a, b in spans)]
+
+
+def clear_of(cues: list[Cue], spans: list[tuple[int, int]]) -> list[Cue]:
+    """Cues kept off these [start, end) frame spans: a cue that lingers into one ends where it starts,
+    a cue that starts inside one is dropped."""
+    out = []
+    for c in cues:
+        for a, b in spans:
+            if c.start < b and a < c.end:
+                if c.start >= a:
+                    break
+                c.end = a
+        else:
+            out.append(c)
+    return out
+
+
 def adjust_timing(words: list[TlWord], fps: Fraction, delay: float = 0.0, max_word: float | None = None,
                   total: int | None = None) -> list[TlWord]:
     """Display timing of the words (captions + SRT), not the cut.
@@ -167,6 +187,89 @@ def char_layout(max_chars: int, max_lines: int) -> Callable[[list[str]], list[li
 # ---------------------------------------------------------------- cues
 
 
+def onset_levels(env, starts: list[float], below: float = 18.0, above_floor: float = 10.0,
+                 quiet: float = 8.0, strong: float = 8.0) -> tuple[float, float, float] | None:
+    """(voice, quiet, strong) thresholds in dB for one source's loudness envelope: voice = the speech
+    level (median peak of the first 0.2 s of its words) minus `below`, at least `above_floor` over the
+    noise floor (10th percentile); quiet = within `quiet` dB of the floor; strong = the speech level
+    minus `strong` (a word's own voice, not the fading tail of the word before)."""
+    import statistics
+
+    if env is None or not env.db or not starts:
+        return None
+    peaks = [max(env.db[int(s / env.step):int(s / env.step) + 4] or [-90.0]) for s in starts]
+    floor = sorted(env.db)[len(env.db) // 10]
+    level = statistics.median(peaks)
+    return max(level - below, floor + above_floor), floor + quiet, level - strong
+
+
+def onset_shift(env, start: float, end: float, levels: tuple[float, float, float], min_left: float = 0.12) -> float:
+    """Seconds from a word's Whisper start to where its voice starts (0 = already on it).
+
+    Whisper often puts the start of the first word after a pause inside the pause (user, 2026-12-20).
+    A word that starts on strong voice is where it should be. One that starts quiet, or on the fading
+    tail of the word before (below the strong level), starts at the first voiced window after its first
+    quiet window; never later than `min_left` s before its end.
+    """
+    thr, quiet, strong = levels
+    k0 = int(start / env.step)
+    k_max = int((start + max(0.0, end - start - min_left)) / env.step)
+    k_end = min(int(end / env.step), len(env.db) - 1)
+    q = next((i for i in range(k0, min(k_max, k_end) + 1) if env.db[i] < quiet), None)
+    lead_in = env.db[k0 + 1:q] if q is not None else []  # k0 itself may still be the word before
+    if q is not None and env.db[k0] < quiet:
+        first = q
+    elif q is not None and not any(v >= strong for v in lead_in):
+        first = q  # only a fading tail before the quiet: not this word
+    else:
+        first = k0  # starts on its own voice
+    k = next((i for i in range(first, k_end + 1) if env.db[i] >= thr), k0)
+    k = min(k, k_max)  # the voice starts late in the word: as late as the word allows
+    return max(0.0, k * env.step - start) if k > k0 else 0.0
+
+
+def snap_onsets(words: list[TlWord], envs: dict, fps: Fraction, min_left: float = 0.12) -> tuple[list[TlWord], int]:
+    """Timeline words that start when the voice does (see onset_shift). `envs`: source path ->
+    loudness envelope (vedit.zooms.Envelope: `db` per `step` s from the first video frame).
+    Returns (words, how many moved). Transcripts are snapped at the source already (vedit.cli,
+    snap_source_words); this catches what is left."""
+    levels = {p: onset_levels(e, [w.src_start for w in words if w.source == p]) for p, e in envs.items()}
+    out, moved = [], 0
+    for w in words:
+        env, lv = envs.get(w.source), levels.get(w.source)
+        if env is None or lv is None:
+            out.append(w)
+            continue
+        dur = float((w.end - w.start) / fps)
+        shift = int(round(onset_shift(env, w.src_start, w.src_start + dur, lv, min_left) * fps))
+        if shift > 0:
+            moved += 1
+            w = TlWord(w.start + shift, w.end, w.text, w.prob, w.source, w.src_start + shift / float(fps), w.seg_end)
+        out.append(w)
+    return out, moved
+
+
+def snap_source_words(words: list, env, min_left: float = 0.12) -> int:
+    """Transcript words (source seconds, `start` / `end`, changed in place) that start with their voice:
+    the digest and the silence cut then keep no pause before them. A word still far longer than its
+    letters after that (Whisper stretched it over a filler, 'yyyy' / 'mi... eeh') ends at a plausible
+    length: the rest becomes a gap the job's silence.word_gap cuts. Returns how many moved."""
+    lv = onset_levels(env, [w.start for w in words])
+    if lv is None:
+        return 0
+    moved = 0
+    for w in words:
+        s = onset_shift(env, w.start, w.end, lv, min_left)
+        if s > 0:
+            w.start = round(w.start + s, 3)
+            moved += 1
+        letters = sum(c.isalnum() for c in w.text)
+        if w.end - w.start > 0.12 * letters + 0.8:  # vedit.transcribe.stretched
+            w.end = round(w.start + 0.1 * letters + 0.35, 3)
+            moved += s <= 0
+    return moved
+
+
 @dataclass(frozen=True)
 class CueRules:
     max_duration: float = 6.0  # s
@@ -175,6 +278,7 @@ class CueRules:
     min_duration: float = 0.6  # s
     max_words: int = 99
     comma_break_chars: int = 28  # break after , ; : or a Whisper phrase end once the cue has this many characters
+    pause_break: float | None = None  # a shorter pause (s) that also breaks, once the cue has 2+ words
 
 
 SRT_RULES = CueRules()
@@ -198,7 +302,11 @@ def build_cues(
             chars = sum(len(x.text) + 1 for x in cur)
             if (
                 w.start - last.end > sec(rules.max_gap)
+                or (rules.pause_break and len(cur) >= 2 and w.start - last.end >= sec(rules.pause_break))
                 or w.source != last.source
+                # a cut between them: more than a pause of the original was left out, or the plan
+                # jumps (a hook, a moved segment): never one box across it
+                or abs((w.src_start - last.src_start) - float((w.start - last.start) / fps)) > rules.max_gap
                 or w.end - cur[0].start > sec(rules.max_duration)
                 or len(cur) >= rules.max_words
                 or last.text.endswith(SENTENCE_END)

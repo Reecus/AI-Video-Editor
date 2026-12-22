@@ -171,13 +171,14 @@ class _Builder:
             f'offset="{rt(offset, offset_rate, self.tl.fps)}" start="0s" '
             f'duration="{rt(Fraction(t.duration) / self.tl.fps, self.tl.fps)}">',
             f'{ind}  <text>',
-            f'{ind}    <text-style ref="{ts}">{escape(t.text)}</text-style>',
+            f'{ind}    <text-style ref="{ts}">{escape(t.text).replace(chr(10), "&#10;")}</text-style>',
             f'{ind}  </text>',
             f'{ind}  <text-style-def id="{ts}">',
             f'{ind}    <text-style font={quoteattr(t.font)} fontSize="{_g(t.size)}" fontFace={quoteattr(t.face)} '
             f'fontColor={quoteattr(t.color)} alignment="center"'
             + (' shadowColor="0 0 0 0.6" shadowOffset="10 315" shadowBlurRadius="16"' if t.shadow else "") + "/>",
             f'{ind}  </text-style-def>',
+            *([f'{ind}  <adjust-transform position="0 {_g(round(-100 * t.y, 2))}"/>'] if t.y else []),
             f'{ind}</title>',
         ]
         return chr(10).join(lines)

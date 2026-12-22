@@ -12,7 +12,7 @@ from vedit.timeline import Clip, Timeline, Title
 
 
 def w(start, end, text="hola"):
-    return TlWord(start, end, text, 1.0, "a.mp4", 0.0)
+    return TlWord(start, end, text, 1.0, "a.mp4", start / 30)  # source time = timeline time (no cut)
 
 
 def test_boxed_is_the_default_look():
@@ -107,7 +107,10 @@ def test_preview_draws_subtitles_in_the_look(vroot, tmp_path):
 
 def test_titles_span_70_percent_portrait_40_landscape():
     from PIL import ImageFont
-    from vedit.cli import _title_size
+    from vedit.cli import _title_layout
+
+    def _title_size(*a):
+        return _title_layout(*a)[1]
     t = Title("Continuará...", "V2", 0, 1)
     for (w_, h, fmt, share) in [(1080, 1920, "portrait", 0.70), (1920, 1080, "landscape", 0.40)]:
         size = _title_size(t.text, w_, h, fmt)
@@ -115,3 +118,42 @@ def test_titles_span_70_percent_portrait_40_landscape():
         l, _, r, _ = font.getbbox(t.text)
         assert abs((r - l) / w_ - share) < 0.02
     assert _title_size("Hi", 1080, 1920, "portrait") <= 0.25 * 1080  # short text: capped
+
+
+def test_long_titles_wrap_instead_of_shrinking():
+    from vedit.cli import _title_layout
+    text, size = _title_layout("15 Goblet squats (+6 kg)", 1080, 1920, "portrait")
+    assert text == "15 Goblet squats\n(+6 kg)" and size >= 0.08 * 1080
+    text, size = _title_layout("18 Side to side lunges", 1080, 1920, "portrait")
+    assert text.count("\n") == 1 and size >= 0.08 * 1080
+    assert _title_layout("15 Comandos", 1080, 1920, "portrait")[0] == "15 Comandos"  # fits: one line
+    assert _title_layout("60 Lagartijas\n45 Air squats", 1080, 1920, "portrait")[0] == "60 Lagartijas\n45 Air squats"
+    assert _title_layout("Continuará...", 1920, 1080, "landscape")[0] == "Continuará..."
+
+
+def test_boxed_phrases_of_three_words_cut_at_pauses():
+    from vedit.subtitles import build_cues
+    s = captions.CaptionStyle.from_preset("boxed", max_words=3)
+    assert (s.max_words, s.max_lines, s.max_word) == (3, 1, None)  # one line, no word trimming for phrases
+    assert captions.CaptionStyle.from_preset("boxed").max_lines == 1  # word by word stays one line
+    fps = Fraction(30)
+    words = [w(0, 8, "hoy"), w(8, 16, "vamos"), w(16, 24, "a"), w(24, 32, "ver"),  # 4 words, no pause
+             w(32, 40, "algo"), w(52, 60, "nuevo"), w(60, 68, "y"), w(68, 76, "bueno")]  # 0.4 s pause
+    cues = build_cues(words, fps, lambda t: [list(range(len(t)))], s.cue_rules(), 100)
+    assert [" ".join(x.text for x in c.words) for c in cues] == ["hoy vamos a", "ver algo", "nuevo y bueno"]
+
+
+def test_boxed_phrase_takes_fewer_words_when_wide():
+    # long words: fewer words in the box rather than a second line or text off the frame (user, 2026-12-20)
+    from vedit.subtitles import build_cues
+    try:
+        r = captions.Renderer(captions.CaptionStyle.from_preset("boxed", max_words=3), 1080, 1920)
+    except ValueError:
+        pytest.skip("Montserrat SemiBold is not installed")
+    assert r.layout(["hola"]) == [[0]]
+    assert r.layout(["muchísimas", "cosas", "nuevas"]) is None  # wider than the frame on one line
+    assert r.layout(["a", "b", "c", "d"]) is None  # more than max_words
+    words = [w(0, 8, "muchísimas"), w(8, 16, "cosas"), w(16, 24, "nuevas"), w(24, 32, "hoy")]
+    cues = build_cues(words, Fraction(30), r.layout, r.style.cue_rules(), 100)
+    assert all(len(c.words) < 3 for c in cues) and sum(len(c.words) for c in cues) == 4
+    assert all(c.lines == [list(range(len(c.words)))] for c in cues)

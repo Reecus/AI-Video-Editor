@@ -31,6 +31,7 @@ style:
   captions: boxed                     # look: boxed (one word, box) | word-highlight | box | clean | off (SRT is always made)
   music_sync: cuts-on-beat            # off | cuts-on-beat | cuts-on-bar (music from assets.music)
   # subtitles: false                  # no SRT at all (with captions: "off": no subtitles)
+  # subtitles_under_titles: true      # also subtitle words while a plan title is on screen (default: no)
   reframe: blur                       # landscape footage on a portrait timeline (or the reverse):
                                       # blur (whole picture over a frame-filling copy on the track below;
                                       # add Gaussian Blur to it in Resolve, resolve_notes §16)
@@ -102,8 +103,32 @@ music:                                # music track (assets.music) and beat sync
 #   glimpse: 1.5                      # s, a set shown as a glimpse
 #   glimpse_speed: 8
 
-# Music credits: a credits.txt next to the music file (stock sites give one) is written to
-# output/<name>/credits.txt as plain text for the video description by every timeline with music.
+# Build / process videos (timelapse): everything without speech is kept whole (no silence cut) as "work"
+# segments of at most `chunk` s, with how much moves in each (keyframes, cached); plans play them sped up.
+# timelapse:
+#   enabled: true
+#   min_work: 4                       # s, shortest wordless stretch between sentences that becomes work
+#   chunk: 30                         # s of source per work segment
+#   speed: 8                          # default speed (plans may use 1-100x, or `seconds`)
+#
+# Long videos: several music tracks (every file of assets.music, in order) back to back with crossfades,
+# looping when the edit is longer (no beat sync). In music:  playlist: true,  crossfade: 3
+#
+# A finished clip played whole at the end with its own sound (assets.outro: file); the music fades first:
+# outro:
+#   volume_db: 0                      # its own sound
+#   silence: 1.0                      # s of quiet before it
+#   music_fade: 4                     # s the music fades out before that
+#
+# Voice level: voice_db: 6 (fixed gain on speech clips) and/or voice_lufs: -20 (each source's speech
+# measured and brought to that loudness; at most +30 dB, Resolve's clip limit).
+
+# Music credits: a credits.txt / creditos.txt / credit.txt next to the music file is written to
+# output/<name>/credits.txt as plain text for the video description by every timeline with music
+# (without the user's own notes). A note about a copyright problem in it ("tiktok tiene pedos", "no usar")
+# makes the build refuse the track, unless music.allow_flagged: true. List what is usable:
+#   python scripts/music_library.py E:/Proyectos/Musica
+# Playlist + plan music_changes: the next track starts at a chosen segment (workout: intro -> workout track).
 
 # Corrections of what Whisper heard (used by digest, subtitles and build; the cache is not changed):
 # transcript_fixes:
@@ -112,6 +137,9 @@ music:                                # music track (assets.music) and beat sync
 #     text: "What was really said."
 #   - replace: "words Whisper wrote"    # matched ignoring case/punctuation, keeps their timing
 #     text: "what was said"
+#   - source: take_2.MP4                # Whisper's words here are not speech (background audio, a hallucination)
+#     at: [30.0, 41.0]                  # optional range; without it the whole source
+#     drop: true
 
 brief: >
   Short for Instagram about X. Strong hook in the first 3 s, cut tangents,

@@ -9,7 +9,20 @@ For a wordless stretch of a source (between the spoken parts):
      says whether an exercise is going on there.
   2. Runs of repeating windows (short gaps closed) of at least MIN_SET are the sets. A stretch can hold
      several sets (two exercises without talking in between).
-  3. In a set, the movement signal (first principal component of the whole set) swings between two
+  3. The edges of a set are then moved to where the picture stops looking like the set (the window grid
+     alone puts them up to a window off): the set's middle gives its look, the mean frame and its
+     EDGE_COMPONENTS main movements; a sample belongs to the set while its frame is explained by them
+     (residual <= EDGE_THRESHOLD x the set's own 90th percentile). Hanging still between slow pull-ups
+     stays in, walking off or standing elsewhere does not, nor standing still in the start pose for more
+     than EDGE_STILL s. Edges move at most EDGE_GROW s out, EDGE_SHRINK s in.
+     Scored against hand-marked sets: scripts/score_sets.py (edit_plans/dia95/dia95_sets_truth.json).
+  4. A set that holds two exercises done back to back (2-4 s changeover, so the windows never stop repeating)
+     is split where the movement changes place or amount: per sample, the height in the picture where things
+     move (pull-ups high, push-ups low on the floor) and how much moves (squats much more than pull-ups),
+     smoothed; the split point is where the two sides differ most, if they differ by SPLIT_HEIGHT (fraction of
+     the frame height) or SPLIT_ENERGY (ratio) and both sides last SPLIT_MIN s; then again on each side.
+     Each part gets its own edges (step 3), so the changeover is left out.
+  5. In a set, the movement signal (first principal component of the whole set) swings between two
      poses. The pose the set starts in is the rep boundary: the first rep runs from the first time the
      signal is at that pose to the next one (about one period later).
 
@@ -41,6 +54,17 @@ MIN_SET = 8.0  # s of repeating movement for a set
 MIN_WINDOWS = 3  # repeating windows a set needs
 CLOSE_GAP = 6.0  # s of not-repeating inside a set that still counts as the same set (a pause, a bad rep)
 PAD = 0.15  # s added on each side of the rep
+EDGE_COMPONENTS = 4  # main movements that describe a set's look (edge refinement)
+EDGE_THRESHOLD = 1.4  # residual / set's 90th-percentile residual still counted as the set (dia95: 1.4 best for rest shown)
+EDGE_GROW = 10.0  # s an edge may move outwards
+EDGE_SHRINK = 6.0  # s an edge may move inwards
+EDGE_SMOOTH = 5  # samples of smoothing of the residual
+EDGE_STILL = 3.0  # s of stillness (motion < EDGE_STILL_LEVEL x the set's median) an edge does not grow across
+EDGE_STILL_LEVEL = 0.25
+SPLIT_HEIGHT = 0.08  # change of the height where things move (fraction of the frame) that splits a set (dia95: 0.42 / 0.67 / 0.47)
+SPLIT_ENERGY = 1.6  # change of how much moves (ratio) that splits a set (dia95 pull-ups 2.5 vs squats 6.5)
+SPLIT_MIN = 5.0  # s each part of a split set lasts at least
+SPLIT_SMOOTH = 2.0  # s of smoothing of the split features
 MOTION_VERSION = 1
 
 
@@ -181,6 +205,90 @@ def first_rep(sig: np.ndarray, period: float, fps: float = SAMPLE_FPS) -> tuple[
     return a, min(len(sig), b)
 
 
+def refine_edges(fr: np.ndarray, a: int, b: int, lo: int, hi: int) -> tuple[int, int]:
+    """Set [a, b) (samples) with its edges moved to where the picture stops looking like the set, within [lo, hi)."""
+    lo, hi = max(lo, a - int(EDGE_GROW * SAMPLE_FPS)), min(hi, len(fr), b + int(EDGE_GROW * SAMPLE_FPS))
+    if b - a < 3 or hi - lo < 3:
+        return a, b
+    q = min(int(WINDOW * SAMPLE_FPS), (b - a) // 4)  # the look comes from the middle: the grid's edges may hold rest
+    ca, cb = a + q, b - q
+    core = fr[ca:cb].reshape(cb - ca, -1).astype(np.float32)
+    mu = core.mean(axis=0)
+    _, _, vt = np.linalg.svd(core - mu, full_matrices=False)
+    basis = vt[:EDGE_COMPONENTS]
+
+    def residual(i0: int, i1: int) -> np.ndarray:
+        x = fr[i0:i1].reshape(i1 - i0, -1).astype(np.float32) - mu
+        r = x - (x @ basis.T) @ basis
+        return np.sqrt((r * r).mean(axis=1))
+
+    ok = _smooth(residual(lo, hi), EDGE_SMOOTH) <= EDGE_THRESHOLD * float(np.percentile(residual(ca, cb), 90))
+    diff = np.abs(np.diff(fr[lo:hi].astype(np.int16), axis=0)).mean(axis=(1, 2))
+    move = _smooth(np.concatenate([diff[:1], diff]), EDGE_SMOOTH)
+    still = move < EDGE_STILL_LEVEL * float(np.median(move[ca - lo:cb - lo]))
+    max_still = int(EDGE_STILL * SAMPLE_FPS)
+
+    def grow(i: int, step: int, end: int) -> int:
+        """Move from i by step while the picture is the set's; a still run longer than max_still ends it."""
+        last_moving, run = i, 0
+        while i != end and ok[i + step]:
+            i += step
+            run = run + 1 if still[i] else 0
+            if run > max_still:
+                break
+            if not still[i]:
+                last_moving = i
+        return last_moving
+
+    i, j = a - lo, b - lo - 1
+    if ok[i]:
+        i = grow(i, -1, 0)
+    else:
+        lim = min(j, i + int(EDGE_SHRINK * SAMPLE_FPS))
+        while i < lim and not ok[i]:
+            i += 1
+    if ok[j]:
+        j = grow(j, 1, len(ok) - 1)
+    else:
+        lim = max(i, j - int(EDGE_SHRINK * SAMPLE_FPS))
+        while j > lim and not ok[j]:
+            j -= 1
+    return lo + i, lo + j + 1
+
+
+def _split_features(fr: np.ndarray, a: int, b: int) -> tuple[np.ndarray, np.ndarray]:
+    """Per sample of [a, b): height (0 top - 1 bottom) of the centre of the movement, and log of how much moves."""
+    x = fr[max(0, a - 1):b].astype(np.int16)
+    d = np.abs(np.diff(x, axis=0)).astype(np.float32)
+    if a == 0:
+        d = np.concatenate([d[:1], d])
+    rows = d.mean(axis=2)
+    h = rows.shape[1]
+    height = (rows * np.arange(h)).sum(axis=1) / np.maximum(rows.sum(axis=1), 1e-6) / h
+    n = max(1, int(SPLIT_SMOOTH * SAMPLE_FPS))
+    return _smooth(height, n), _smooth(np.log(rows.mean(axis=1) + 0.5), n)
+
+
+def split_points(fr: np.ndarray, a: int, b: int) -> list[int]:
+    """Samples where a set [a, b) changes exercise (empty: one exercise)."""
+    m = int(SPLIT_MIN * SAMPLE_FPS)
+    if b - a < 2 * m:
+        return []
+    height, energy_ = _split_features(fr, a, b)
+    ch, ce = np.cumsum(height), np.cumsum(energy_)
+    n = len(height)
+    best, at = 0.0, 0
+    for k in range(m, n - m + 1):
+        dh = abs(ch[k - 1] / k - (ch[-1] - ch[k - 1]) / (n - k))
+        de = abs(ce[k - 1] / k - (ce[-1] - ce[k - 1]) / (n - k))
+        score = max(dh / SPLIT_HEIGHT, de / np.log(SPLIT_ENERGY))
+        if score > best:
+            best, at = score, k
+    if best < 1.0:
+        return []
+    return split_points(fr, a, a + at) + [a + at] + split_points(fr, a + at, b)
+
+
 def find_sets(fr: np.ndarray, stretch: tuple[int, int], rate: Fraction) -> list[SetInfo]:
     """Exercise sets inside source frames [a, b) of a clip whose small frames are `fr`."""
     to_sample = lambda f: int(float(Fraction(f) / rate) * SAMPLE_FPS)  # noqa: E731
@@ -205,9 +313,22 @@ def find_sets(fr: np.ndarray, stretch: tuple[int, int], rate: Fraction) -> list[
             groups.append([x])
     out = []
     pad = round(PAD * float(rate))
+    parts: list[tuple[int, int, list]] = []
     for g in groups:
         a, b = g[0][0], min(i1, g[-1][0] + win)
         if b - a < MIN_SET * SAMPLE_FPS or len(g) < MIN_WINDOWS:
+            continue
+        cuts = [a] + split_points(fr, a, b) + [b]
+        if len(cuts) == 2:
+            parts.append((*refine_edges(fr, a, b, i0, i1), g))
+            continue
+        for x, y in zip(cuts, cuts[1:]):  # one exercise each: own edges inside the set, own windows
+            ra, rb = refine_edges(fr, x, y, a, b)
+            parts.append((ra, rb, [w for w in g if x <= w[0] + win // 2 < y] or g))
+    for a, b, g in parts:
+        if out and to_src(a) < out[-1].b:  # grown into the set before it
+            a = to_sample(out[-1].b)
+        if b - a < SPLIT_MIN * SAMPLE_FPS / 2:
             continue
         period = float(np.median([p for _, _, p in g]))
         p0, p1 = first_rep(main_movement(fr[a:a + win]), period)
@@ -236,3 +357,52 @@ def wordless_stretches(words_frames: list[tuple[int, int]], frames: int, min_len
 
 def to_dict(s: SetInfo) -> dict:
     return asdict(s)
+
+
+# ---------------------------------------------------------------- activity (timelapse / build videos)
+
+KF_FPS = 1  # samples per second for activity: keyframes only, fast even on 4K HEVC
+KF_SIZE = (48, 28)
+KF_VERSION = 1
+# Mean grey-level change between samples 1 s apart (calibrated on the Terrario build footage, 2026-12-02):
+# a glue curing on a tripod ~0.2, filling soil by hand 3-6, sawing / drilling 8-20, handheld walking 25+.
+ACTIVITY_LEVELS = ((1.0, "still"), (6.0, "calm"), (15.0, "busy"), (float("inf"), "very busy / camera moving"))
+
+
+def _kf_cache_path(m: MediaInfo) -> Path:
+    return project.project_dir("cache") / "motion" / f"{m.hash}_kf_v{KF_VERSION}.npz"
+
+
+def keyframes(m: MediaInfo, use_cache: bool = True) -> np.ndarray:
+    """Small grey pictures at KF_FPS from the clip's keyframes only: uint8 (n, h, w), sample i at i/KF_FPS s."""
+    cp = _kf_cache_path(m)
+    if use_cache and cp.exists():
+        return np.load(cp)["frames"]
+    w, h = KF_SIZE
+    cmd = [ffmpeg_path("ffmpeg"), "-v", "error", "-nostdin", "-skip_frame", "nokey", "-i", str(m.path),
+           "-vf", f"fps={KF_FPS},scale={w}:{h},format=gray", "-f", "rawvideo", "-"]
+    proc = subprocess.run(cmd, capture_output=True)
+    if proc.returncode != 0:
+        raise RuntimeError(f"ffmpeg could not decode {m.path}: {proc.stderr.decode(errors='replace')[-400:]}")
+    data = proc.stdout
+    arr = np.frombuffer(data[: len(data) // (w * h) * (w * h)], dtype=np.uint8).reshape(-1, h, w)
+    p = project.check_writable(cp)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_name(p.stem + ".tmp.npz")
+    np.savez_compressed(tmp, frames=arr)
+    tmp.replace(p)
+    return arr
+
+
+def activity(kf: np.ndarray, a_s: float, b_s: float) -> tuple[float, float]:
+    """(motion, change) of seconds [a_s, b_s) of a clip: mean grey change between samples 1 s apart, and
+    between the first and the last sample (how much the scene ended up different). (0, 0) if too short."""
+    i0, i1 = int(a_s * KF_FPS), min(len(kf), int(np.ceil(b_s * KF_FPS)) + 1)
+    x = kf[i0:i1].astype(np.int16)
+    if len(x) < 2:
+        return 0.0, 0.0
+    return float(np.abs(np.diff(x, axis=0)).mean()), float(np.abs(x[-1] - x[0]).mean())
+
+
+def activity_label(motion: float) -> str:
+    return next(name for top, name in ACTIVITY_LEVELS if motion < top)

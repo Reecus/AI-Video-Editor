@@ -36,7 +36,7 @@ from vedit.tools import ToolError, find_exe
 PRESETS: dict[str, dict] = {
     "boxed": dict(font="Montserrat SemiBold.ttf", size=104, uppercase=False, color="#FFFFFF", highlight="none",
                   stroke=0, background="#00000080", position=0.80, max_words=1, max_lines=1,
-                  delay=0.13, max_word=1.0),
+                  delay=0.13, max_word=1.0, pause_break=0.3),
     "word-highlight": dict(font="ariblk.ttf", size=74, uppercase=True, color="#FFFFFF",
                            highlight="color", highlight_color="#FFD400", stroke=7, max_words=5),
     "box": dict(font="ariblk.ttf", size=70, uppercase=True, color="#FFFFFF", highlight="box",
@@ -70,6 +70,7 @@ class CaptionStyle:
     box_pad: float = 0.22  # box: horizontal padding, fraction of the font size
     delay: float = 0.0  # s: cues appear this much after the words start (SRT too)
     max_word: float | None = None  # s: a longer word is shown only for its last max_word seconds
+    pause_break: float | None = None  # s: with several words per cue, a pause this long starts a new cue
 
     @classmethod
     def from_preset(cls, preset: str, **overrides) -> CaptionStyle:
@@ -80,12 +81,21 @@ class CaptionStyle:
         if bad:
             raise ValueError(f"unknown caption settings: {', '.join(sorted(bad))}")
         values = dict(PRESETS[preset])
-        values.update({k: v for k, v in overrides.items() if v is not None})
+        given = {k: v for k, v in overrides.items() if v is not None}
+        values.update(given)
+        if preset == "boxed" and values.get("max_words", 5) > 1:
+            # boxed phrases (talking-vlog, real-life-vlog): up to N words cut at pauses, on ONE line that
+            # fits the frame: fewer words when long ones would not fit (user, 2026-12-20); trimming
+            # stretched words is only for word-by-word cues
+            if "max_lines" not in given:
+                values["max_lines"] = 1
+            if "max_word" not in given:
+                values["max_word"] = None
         return cls(**values)
 
     def cue_rules(self) -> CueRules:
         return CueRules(max_duration=3.5 if self.highlight != "none" else 6.0, max_gap=0.6,
-                        max_words=self.max_words, comma_break_chars=12)
+                        max_words=self.max_words, comma_break_chars=12, pause_break=self.pause_break)
 
 
 def find_font(name: str) -> Path:
@@ -240,12 +250,20 @@ def estimate_bytes(width: int, height: int, frames: int, fps: Fraction) -> int:
 def render_overlay(renderer: Renderer, cues: list[Cue], total: int, fps: Fraction, out: Path,
                    on_progress=None) -> Path:
     """Render the caption layer to `out` (.mov, ProRes 4444 with alpha). Never overwrites."""
+    pieces = ((b - a, renderer.blank() if cue is None else renderer.png(renderer.draw(cue, active)))
+              for a, b, cue, active in renderer.states(cues, total))
+    return encode_layer(pieces, total, fps, out, on_progress, "caption layer")
+
+
+def encode_layer(pieces, total: int, fps: Fraction, out: Path, on_progress=None, what: str = "layer") -> Path:
+    """Encode (frame count, RGBA PNG bytes) pieces as a transparent ProRes 4444 .mov of `total` frames at `fps`.
+    Never overwrites; written to a .partial file and checked (frame count, rate) before it gets its name."""
     out = project.check_writable(out)
     if out.exists():
         raise project.UnsafeWriteError(f"refusing to overwrite existing output: {out}")
     out.parent.mkdir(parents=True, exist_ok=True)
     partial = project.check_writable(out.with_name(out.stem + ".partial.mov"))
-    partial.unlink(missing_ok=True)  # leftover from an interrupted run (ours, in output/)
+    partial.unlink(missing_ok=True)  # leftover from an interrupted run (ours, in output/ or cache/)
 
     cmd = [find_exe("ffmpeg"), "-hide_banner", "-nostdin", "-loglevel", "error",
            "-f", "image2pipe", "-framerate", f"{fps.numerator}/{fps.denominator}", "-c:v", "png", "-i", "-",
@@ -257,11 +275,10 @@ def render_overlay(renderer: Renderer, cues: list[Cue], total: int, fps: Fractio
     t.start()
     done = 0
     try:
-        for a, b, cue, active in renderer.states(cues, total):
-            png = renderer.blank() if cue is None else renderer.png(renderer.draw(cue, active))
-            for _ in range(b - a):
+        for n, png in pieces:
+            for _ in range(n):
                 proc.stdin.write(png)
-            done += b - a
+            done += n
             if on_progress:
                 on_progress(done / max(1, total))
         proc.stdin.close()
@@ -274,14 +291,14 @@ def render_overlay(renderer: Renderer, cues: list[Cue], total: int, fps: Fractio
     t.join(timeout=5)
     if proc.returncode != 0:
         partial.unlink(missing_ok=True)
-        raise ToolError(f"ffmpeg failed rendering the caption layer:\n{b''.join(err).decode('utf-8', 'replace')[-2000:]}")
+        raise ToolError(f"ffmpeg failed rendering the {what}:\n{b''.join(err).decode('utf-8', 'replace')[-2000:]}")
 
     from vedit.probe import probe
 
     info = probe(partial, use_cache=False)
     if info.frames != total or info.frame_rate != fps:
         partial.unlink(missing_ok=True)
-        raise ToolError(f"caption layer failed verification: {info.frames} frames @ {info.fps}, "
+        raise ToolError(f"{what} failed verification: {info.frames} frames @ {info.fps}, "
                         f"expected {total} @ {fps}")
     os.replace(partial, out)
     return out
