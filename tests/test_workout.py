@@ -174,6 +174,35 @@ def test_build_timeline_plays_the_rep_then_the_set_sped_up_without_sound():
     assert not tl.validate()
 
 
+def test_set_scale_frames_the_whole_set_and_is_checked():
+    """plan segments[].scale (user, Day 100: twenty rounds of one exercise looked all the same): a fixed
+    close framing on every piece of the set, shown in the review table; not on speech, not with zoom."""
+    d = set_digest()
+    m = video(frames=40 * 30)
+    p = plan_for(d, show="demo", scale=1.5)
+    r = pl.check(p, d)
+    assert r.ok, r.errors
+    assert pl.describe_zoom(next(x for x in r.placed if x.show).zoom) == "x1.5"
+    tl, _ = pl.build_timeline(p, d, [m], {})
+    pieces = [c for c in tl.clips if c.name.endswith(("_rep", "_fast"))]
+    assert len(pieces) == 2 and all(c.scale == 1.5 and not c.scale_keys for c in pieces)
+    both = plan_for(d, show="glimpse", scale=1.5, zoom="punch")
+    assert any("zoom or scale" in e for e in pl.check(both, d).errors)
+    speech = next(s.id for s in d.segments if s.kind == "speech")
+    bad = plan_for(d)
+    next(x for x in bad.segments if x.id == speech).scale = 1.3
+    assert any("'scale' is for exercise sets" in e for e in pl.check(bad, d).errors)
+    moved = plan_for(d, show="demo", scale=1.5, position=[0, -12])
+    assert pl.check(moved, d).ok
+    tl, _ = pl.build_timeline(moved, d, [m], {})
+    assert all(c.position == (0.0, -0.12 * 1920) for c in tl.clips if c.name.endswith(("_rep", "_fast")))
+    assert any("give scale too" in e for e in pl.check(plan_for(d, show="demo", position=[0, -5]), d).errors)
+    assert any("uncovers the frame edge" in e for e in pl.check(plan_for(d, show="demo", scale=1.2, position=[0, -15]), d).errors)
+    sid = next(s.id for s in d.segments if s.kind == "set")
+    new, log = pl.apply_revision(p, pl.Revision.model_validate({"ops": [{"op": "update", "id": sid, "scale": "none"}]}))
+    assert next(x for x in new.segments if x.id == sid).scale is None and "scale none" in log[0]
+
+
 def test_revision_updates_show_speed_and_seconds():
     d = set_digest()
     p = plan_for(d, show="demo")

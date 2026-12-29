@@ -446,7 +446,8 @@ def _timer_layer(timer: dict, tl: Timeline, size: tuple[int, int], work: Path) -
     from vedit import captions
     from vedit import timer as tm
 
-    r = tm.Renderer(tm.TimerStyle(), *size)
+    st = timer.get("style") or {}
+    r = tm.Renderer(tm.TimerStyle(**{k: st[k] for k in ("show_rest", "total_x", "total_y", "rest_y") if k in st}), *size)
     rs = [tm.Run(*x) for x in timer["runs"]]
 
     def pieces():
@@ -462,10 +463,13 @@ def _timer_layer(timer: dict, tl: Timeline, size: tuple[int, int], work: Path) -
 
 def render(tl: Timeline, out: Path, *, srt: Path | None = None, srt_style: dict | None = None,
            cues: list[tuple[int, int, str]] | None = None, timer: dict | None = None,
-           long_side: int = LONG_SIDE, workers: int = 2, on_progress=None, quality: Quality = PREVIEW) -> Path:
+           long_side: int = LONG_SIDE, workers: int = 2, on_progress=None, quality: Quality = PREVIEW,
+           size: tuple[int, int] | None = None) -> Path:
     """Render the low-res preview of `tl` to `out` (.mp4). Never overwrites.
 
     quality=MASTER: full timeline size from the originals, near lossless, to `out` (.mkv); long_side ignored.
+    `size` (any quality): render at this (w, h) instead, the timeline's shape at another scale (the youtube
+    master at the camera's size, vedit.deliver.footage_size); every layer is placed and drawn at it.
 
     Subtitles: with `cues` (start, end, text) and a caption look (`srt_style`, a CaptionStyle as a dict)
     they are drawn exactly like the caption layer, at preview size; otherwise `srt` is burned in plainly.
@@ -476,7 +480,8 @@ def render(tl: Timeline, out: Path, *, srt: Path | None = None, srt_style: dict 
     if tl.duration <= 0:
         raise ValueError("timeline is empty")
     q = quality
-    size = (tl.width, tl.height) if q.full_size else preview_size(tl, long_side)
+    if size is None:
+        size = (tl.width, tl.height) if q.full_size else preview_size(tl, long_side)
     work = project.check_writable(project.project_dir("cache") / "preview" / out.stem)
     if work.exists():
         shutil.rmtree(work)  # leftovers of an interrupted run (ours, under cache/)

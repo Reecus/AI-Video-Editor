@@ -65,6 +65,22 @@ def test_renderer_draws_white_total_high_and_red_rest_below():
     assert np.asarray(Image.open(io.BytesIO(r.blank())))[:, :, 3].max() == 0  # transparent outside the range
 
 
+def test_renderer_can_draw_the_total_only():
+    """job workout.timer_rest: false (user, Day 100): the white total, no red rest line."""
+    r = tm.Renderer(tm.TimerStyle(show_rest=False), 540, 960)
+    img = np.asarray(r.draw("12:34", "05:06"))
+    red = (img[:, :, 0] > 150) & (img[:, :, 1] < 60) & (img[:, :, 3] > 0)
+    white = (img[:, :, 0] > 200) & (img[:, :, 1] > 200) & (img[:, :, 3] > 0)
+    assert white.any() and not red.any()
+    rows = np.where(img[:, :, 3] > 0)[0]
+    assert rows.max() < 0.18 * 960  # only the line at 15%
+    assert r.png("00:10", "00:01") is r.png("00:10", "00:02")  # the hidden rest does not make new frames
+    left = np.asarray(tm.Renderer(tm.TimerStyle(show_rest=False, total_x=0.17, total_y=0.14), 540, 960)
+                      .draw("12:34", "05:06"))
+    cols = np.where(left[:, :, 3] > 0)[1]
+    assert cols.max() < 0.3 * 540 and abs(cols.mean() - 0.17 * 540) < 6  # job workout.timer_position
+
+
 def test_plan_timer_is_checked():
     from test_workout import plan_for, set_digest
 

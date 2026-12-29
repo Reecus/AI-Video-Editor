@@ -340,3 +340,52 @@ def test_rhythm_leaves_the_punch_to_a_planned_zoom_next():
     tl.track("V1")[3].scale = 1.15  # the plan's zoom: punch on the next long clip
     zm.apply(tl, params("punchy", emphasis="off"), {})
     assert [c.scale for c in tl.track("V1")] == [None, None, None, 1.15]  # the framing changes at the planned cut
+
+
+def test_short_clip_after_a_close_set_does_not_copy_its_framing():
+    # Day 101 1:07: round 20 close (plan scale 1.8, moved down onto the push-ups), then '20 rondas'
+    # (1.3 s, standing close to the camera): the short clip kept x1.8 and cut his face off
+    tl = cut_tl(60, 60, 60, 20)
+    v1 = tl.track("V1")
+    v1[2].scale, v1[2].position, v1[2].video_only = 1.8, (0.0, 750.0), True  # the set's own close framing
+    zm.apply(tl, params("punchy", emphasis="off"), {})
+    assert v1[3].scale is None  # wide again, not 1.8
+    tl = cut_tl(60, 60, 20)
+    zm.apply(tl, params("punchy", emphasis="off"), {})
+    assert [c.scale for c in tl.track("V1")] == [None, 1.15, 1.15]  # after a rhythm punch it still keeps it
+
+
+def test_forced_emphasis_on_the_day_number_beats_louder_words():
+    db = [-25.0] * 200
+    for k in range(60, 70):  # 3.0-3.5 s: a much louder word later
+        db[k] = -10.0
+    words, envs = words_with_levels([
+        (0.5, 0.9, "Este", False), (0.9, 1.1, "es", False), (1.1, 1.3, "el", False),
+        (1.3, 1.5, "día", False), (1.5, 2.0, "101,", False), (2.2, 2.6, "viendo", False),
+        (3.0, 3.5, "increíble", True)], db)
+    tl = cut_tl(200, media=None)
+    p = params("subtle", emphasis_gap=8.0)
+    zooms, _ = zm.plan(tl, p, envs, words)
+    assert [z.reason.split("'")[1] for z in zooms if z.kind == "emphasis"] == ["increíble"]  # 101 said quietly
+    tl = cut_tl(200)
+    zooms, _ = zm.plan(tl, p, envs, words, force=[(4, "the day number of the workout intro")])
+    emph = [z for z in zooms if z.kind == "emphasis"]
+    assert len(emph) == 1 and "'101,'" in emph[0].reason and emph[0].keys[0][0] == 45 - 2  # lands on '101'
+    zooms, _ = zm.plan(cut_tl(200), params("subtle", emphasis="off"), envs, words, force=[(4, "x")])
+    assert not [z for z in zooms if z.kind == "emphasis"]  # emphasis off: nothing forced
+
+
+def test_day_number_word_is_found_under_the_dia_title():
+    from types import SimpleNamespace
+    from vedit.cli import _day_number_word
+    tl = cut_tl(150, 90)
+    v1 = tl.track("V1")
+    words = [TlWord(10, 20, "Este", 0.9, A, 0.3), TlWord(30, 45, "101,", 0.9, A, 1.0),
+             TlWord(160, 175, "101", 0.9, A, 9.0)]  # a later '101' outside the title's segment
+    title = {"text": "DÍA 101*", "clip": v1[0].name, "in_clip": 0, "seg_len": v1[0].duration}
+    cut = SimpleNamespace(job=SimpleNamespace(workout=SimpleNamespace(sets=True)), tl=tl,
+                          ending={"titles": [title, {"text": "Ronda 2", "clip": v1[1].name, "in_clip": 0,
+                                                     "seg_len": 90}]})
+    assert _day_number_word(cut, words) == [(1, "the day number of the workout intro")]
+    cut.job.workout.sets = False  # not a workout video: no forced zoom
+    assert _day_number_word(cut, words) == []

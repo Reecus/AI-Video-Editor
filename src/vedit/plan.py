@@ -65,6 +65,15 @@ class PlanSegment(_Strict):
     # (a stumble or false start inside a segment the silence cut kept whole)
     trim_start: float | None = Field(None, gt=0, le=10)
     trim_end: float | None = Field(None, gt=0, le=10)
+    # sets / work: a fixed scale about the frame centre on the whole segment, in place of the zoom
+    # (e.g. 1.5: a close shot between wide ones, so a run of repeated rounds does not look the same)
+    scale: float | None = Field(None, ge=1.0, le=2.0)
+    # with scale: offset after it in % of the frame's width / height (+x right, +y up), e.g. [0, -12] moves
+    # the picture down so the head stays in a close shot when he stands up
+    position: tuple[float, float] | None = None
+    # speech / nonspeech: "off" plays the segment picture only, like a set: no voice, no subtitles, no music
+    # ducking (e.g. a spoken round count that only carries a b-roll of the round: user, Day 101)
+    sound: Literal["off"] | None = None
 
 
 class PlanCut(_Strict):
@@ -207,6 +216,9 @@ class OpUpdate(_Op):
     seconds: float | Literal["none"] | None = None  # "none": no cap
     trim_start: float | Literal["none"] | None = None  # "none": no trim
     trim_end: float | Literal["none"] | None = None
+    scale: float | Literal["none"] | None = None  # sets / work: fixed scale; "none": back to the zoom
+    position: tuple[float, float] | Literal["none"] | None = None  # with scale; "none": centred
+    sound: Literal["off", "on"] | None = None  # speech / nonspeech: "off" mutes it, "on" brings its sound back
 
 
 class OpReplace(_Op):
@@ -366,11 +378,17 @@ def apply_revision(plan: Plan, rev: Revision) -> tuple[Plan, list[str]]:
                 if op.seconds is not None:
                     seg.seconds = None if op.seconds == "none" else float(op.seconds)
                     changed.append(f"seconds {op.seconds}")
-                for k in ("trim_start", "trim_end"):
+                for k in ("trim_start", "trim_end", "scale"):
                     v = getattr(op, k)
                     if v is not None:
                         setattr(seg, k, None if v == "none" else float(v))
                         changed.append(f"{k} {v}")
+                if op.position is not None:
+                    seg.position = None if op.position == "none" else tuple(op.position)
+                    changed.append(f"position {op.position}")
+                if op.sound is not None:
+                    seg.sound = None if op.sound == "on" else "off"
+                    changed.append(f"sound {op.sound}")
                 log.append(f"~ {op.id} updated: {', '.join(changed) or 'nothing'}")
             elif isinstance(op, OpReplace):
                 i = pos(op.id)
@@ -379,7 +397,8 @@ def apply_revision(plan: Plan, rev: Revision) -> tuple[Plan, list[str]]:
                 old = p.segments[i]
                 uncut(op.by)
                 p.segments[i] = PlanSegment(id=op.by, role=old.role, reason=op.reason, zoom=old.zoom, show=old.show,
-                                            speed=old.speed, seconds=old.seconds)
+                                            speed=old.speed, seconds=old.seconds, scale=old.scale,
+                                            position=old.position)
                 p.cut.append(PlanCut(ids=[op.id], reason=f"replaced by {op.by}: {op.reason}"))
                 for b in [*p.broll, *p.broll_wanted]:
                     if b.over == op.id:
@@ -578,13 +597,23 @@ def check(plan: Plan, d: Digest) -> Check:
         used.append(s.id)
         if seg.kind in ("set", "work") and (s.trim_start or s.trim_end):
             E(f"segments: {s.id} is {seg.kind}: trim_start / trim_end are for speech and no-speech segments")
+        if seg.kind in ("set", "work") and s.sound is not None:
+            E(f"segments: {s.id} is {seg.kind}: it plays without sound already ('sound' is for speech "
+              "and no-speech segments)")
+        if s.scale is not None and s.zoom is not None:
+            E(f"segments: {s.id}: give zoom or scale, not both")
+        if s.position is not None and s.scale is None:
+            E(f"segments: {s.id}: position moves a scaled picture: give scale too")
+        elif s.position is not None and any(abs(v) > (s.scale - 1) * 50 + 1e-6 for v in s.position):
+            E(f"segments: {s.id}: position {list(s.position)} uncovers the frame edge at scale {s.scale:g} "
+              f"(at most {(s.scale - 1) * 50:g}% each way)")
         if seg.kind == "set":
             if s.speed is not None and not 1.5 <= s.speed <= MAX_SPEED:
                 E(f"segments: {s.id} speed {s.speed:g}: exercise sets take 1.5-{MAX_SPEED:g}")
             pieces = seg_pieces(s, seg, d)
             n = sum(x[4] for x in pieces)
             fast = [x[2] for x in pieces if x[3] != "rep"]
-            r.placed.append(Placed(s.id, s.role, rec, rec + n, s.zoom, s.reason, s.show or "fast",
+            r.placed.append(Placed(s.id, s.role, rec, rec + n, _zoom_or_scale(s), s.reason, s.show or "fast",
                                    round(fast[0], 2) if fast else None))
         elif seg.kind == "work":
             if s.show is not None:
@@ -595,17 +624,20 @@ def check(plan: Plan, d: Digest) -> Check:
             n = sum(x[4] for x in pieces)
             if s.seconds is not None and pieces[0][2] >= WORK_MAX_SPEED - 0.01 and pieces[0][1] < seg.clips[0][1]:
                 W(f"{s.id}: {s.seconds:g}s is under its length at {WORK_MAX_SPEED:g}x: its end is left out")
-            r.placed.append(Placed(s.id, s.role, rec, rec + n, s.zoom, s.reason, "timelapse", round(pieces[0][2], 2)))
+            r.placed.append(Placed(s.id, s.role, rec, rec + n, _zoom_or_scale(s), s.reason, "timelapse",
+                                   round(pieces[0][2], 2)))
         else:
             for k in ("show", "speed", "seconds"):
                 if getattr(s, k) is not None:
                     E(f"segments: {s.id} is {seg.kind}, '{k}' is only for exercise sets")
+            if s.scale is not None:
+                E(f"segments: {s.id} is {seg.kind}, 'scale' is for exercise sets and work segments (use zoom)")
             clips = trimmed_clips(s, seg, d)
             if not clips:
                 E(f"segments: {s.id}: trim_start + trim_end leave nothing of it")
             rate = parse_fps(d.sources[seg.source].fps)
             n = sum(_tl_len(b - a, rate, fps) for a, b in clips)
-            r.placed.append(Placed(s.id, s.role, rec, rec + n, s.zoom, s.reason))
+            r.placed.append(Placed(s.id, s.role, rec, rec + n, _zoom_or_scale(s), s.reason))
         rec += n
     r.frames = rec
 
@@ -892,7 +924,11 @@ def build_timeline(plan: Plan, d: Digest, linked: list[MediaInfo], assets: dict[
             for a, b, sp, tag, n in seg_pieces(s, seg, d):
                 c = Clip(media, "V1", rec, n, src_in=a, name=s.id, speed=sp, video_only=True,
                          volume_db=-96.0 if media.audio else None)
-                if s.zoom == "punch":
+                if s.scale:
+                    c.scale = s.scale
+                    if s.position:
+                        c.position = (s.position[0] / 100 * tl.width, s.position[1] / 100 * tl.height)
+                elif s.zoom == "punch":
                     c.scale = punch
                 elif s.zoom == "push" and n > 1:
                     c.scale_keys = [(0, 1.0), (n - 1, push_to)]
@@ -907,7 +943,11 @@ def build_timeline(plan: Plan, d: Digest, linked: list[MediaInfo], assets: dict[
             for a, b, sp, tag, n in seg_pieces(s, seg, d):
                 c = Clip(media, "V1", rec, n, src_in=a, name=f"{s.id}_{tag}", speed=sp, video_only=True,
                          volume_db=-96.0 if media.audio else None)
-                if tag == "rep":
+                if s.scale:
+                    c.scale = s.scale  # the plan's fixed framing for the whole set
+                    if s.position:
+                        c.position = (s.position[0] / 100 * tl.width, s.position[1] / 100 * tl.height)
+                elif tag == "rep":
                     zoom = s.zoom or "push"  # the rep is the moment to look at: a slow push by default
                     if zoom == "punch":
                         c.scale = punch
@@ -923,19 +963,23 @@ def build_timeline(plan: Plan, d: Digest, linked: list[MediaInfo], assets: dict[
             placed.append(Placed(s.id, s.role, start, rec, s.zoom, s.reason, s.show or "fast"))
             continue
         clips = trimmed_clips(s, seg, d)
+        muted = s.sound == "off"
         for k, (a, b) in enumerate(clips, 1):
             n = _tl_len(b - a, rate, fps)
             if n <= 0:
                 continue
             last, last_zoom = prev if prev else (None, None)
             if (last is not None and last.media.path == media.path and s.zoom is None and last_zoom is None
-                    and last.src_in + last.src_frames(fps) == a):
+                    and last.video_only == muted and last.src_in + last.src_frames(fps) == a):
                 last.duration += n  # continuous source: no cut between these segments
                 last.name = f"{last.name.split('-')[0].split('_')[0]}-{s.id}"
             else:
                 name = s.id if len(clips) == 1 else f"{s.id}_{k}"
                 c = Clip(media, "V1", rec, n, src_in=a, name=name)
-                if voice_db and voice_db.get(seg.source) and media.audio:
+                if muted:  # picture only, like a set: subtitles and ducking skip it (subtitles.retime)
+                    c.video_only = True
+                    c.volume_db = -96.0 if media.audio else None
+                elif voice_db and voice_db.get(seg.source) and media.audio:
                     c.volume_db = voice_db[seg.source]
                 if s.zoom == "punch":
                     c.scale = punch
@@ -1005,5 +1049,20 @@ def describe_show(pc: Placed) -> str:
     return pc.show + (f" {pc.speed:g}x" if pc.speed else "")
 
 
+def _zoom_or_scale(s: PlanSegment) -> str | None:
+    """What the review table shows in its zoom column: the plan's zoom, or a set's fixed scale
+    (+ "muted" for a segment with its sound off)."""
+    z = f"x{s.scale:g}" if s.scale else s.zoom
+    return f"{z or ''}{MUTED}" if s.sound == "off" else z
+
+
+MUTED = "+muted"
+
+
 def describe_zoom(z: str | None) -> str:
+    if z and z.endswith(MUTED):
+        base = describe_zoom(z[:-len(MUTED)] or None)
+        return f"{base}, muted" if base else "muted"
+    if z and z.startswith("x"):
+        return z
     return {"punch": "punch", "push": "push", "none": "no zoom"}.get(z or "", "")

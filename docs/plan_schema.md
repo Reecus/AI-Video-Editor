@@ -60,6 +60,9 @@ them into frames (`vedit build`). Validation: `python -m vedit plan <file>`.
 | `segments[].speed` | sets, work | sets: speed of the sped-up part, 1.5-16 (default: the job's `workout.speed`, 4; glimpse 8). Work: the segment's speed, 1-100 (default: the job's `timelapse.speed`, 8) |
 | `segments[].seconds` | sets, work | sets: timeline seconds for the sped-up part (demo/fast: the speed goes up to fit, up to 16x, then the end of the set is left out) or the glimpse length (default 1.5). Work: the segment's length on the timeline (the speed follows, up to 100x, then its end is left out); not with `speed` |
 | `segments[].trim_start` / `trim_end` | speech, no speech | seconds of the segment's kept material left out at its start / end (0-10): a stumble or false start inside a segment, e.g. `"trim_start": 0.85` for a half-said "ay-" before "Ayer". Subtitles, b-roll and titles follow the shorter segment |
+| `segments[].scale` | sets, work | a fixed scale about the frame centre on the whole segment (1-2), in place of `zoom` (not with it), e.g. `1.5` on every other round: a close shot between wide ones, so a run of repeated rounds does not look all the same (Day 100). The review table shows it in the zoom column (`x1.5`) |
+| `segments[].position` | with `scale` | `[x, y]` offset after the scale, in % of the frame's width / height (+x right, +y up), at most `(scale - 1) x 50` each way (the frame edge stays covered), e.g. `[0, -12]` with `1.5`: the picture moves down so the head stays in the close shot when he stands up |
+| `segments[].sound` | speech, no speech | `"off"`: the segment plays picture only, like a set: no voice, no subtitles, no music ducking (the music carries it), e.g. a spoken round count that only carries a b-roll of the round (Day 101: its own sound was odd) |
 | `cut[].ids` | yes | IDs or ranges left out |
 | `cut[].reason` | yes | why |
 | `broll[].asset` | yes | `Bnn` (video) or `Inn` (image) |
@@ -140,7 +143,7 @@ result and writes the next plan version (`--dry-run` to preview).
 | `insert` | `id`, `after` (ID or null = first), `reason`, `role`?, `zoom`? | add a segment (taken out of `cut`) |
 | `move` | `id`, `after` (ID or null = first) | re-order |
 | `replace` | `id`, `by`, `reason` | swap in another segment at the same place (a better take) |
-| `update` | `id`, `role`?, `reason`?, `zoom`? (`rules` = let the rules decide), `show`?, `speed`? (`default`), `seconds`? (`none`), `trim_start`? / `trim_end`? (`none`) | change a used segment (set or work: speed / seconds; speech: trims) |
+| `update` | `id`, `role`?, `reason`?, `zoom`? (`rules` = let the rules decide), `show`?, `speed`? (`default`), `seconds`? (`none`), `trim_start`? / `trim_end`? (`none`), `scale`? / `position`? (`none`), `sound`? (`off` / `on`) | change a used segment (set or work: speed / seconds / scale; speech: trims, sound) |
 | `broll_add` | same fields as a `broll` entry | add b-roll |
 | `broll_remove` | `asset`, `over` | remove b-roll |
 | `flag` / `unflag` | `id`, `note` / `id` | low-confidence marks |

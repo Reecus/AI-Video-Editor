@@ -78,6 +78,9 @@ def retime(tl: Timeline, words_by_source: dict[str, list[Word]]) -> tuple[list[T
             mid = (w.start + w.end) / 2
             if not (s0 <= mid < s1):
                 continue
+            if c.video_only:  # picture only (a set, a muted segment): its words are not heard, not "dropped"
+                used.add((c.media.path, i))
+                continue
             a = c.rec_in + round((max(w.start, s0) - s0) * fps / c.speed)
             b = c.rec_in + round((min(w.end, s1) - s0) * fps / c.speed)
             a = min(max(a, c.rec_in), c.rec_out - 1)

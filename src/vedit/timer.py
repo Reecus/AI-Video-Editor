@@ -31,12 +31,14 @@ SEGMENTS = {"0": "abcdef", "1": "bc", "2": "abged", "3": "abgcd", "4": "fgbc", "
 
 @dataclass(frozen=True)
 class TimerStyle:
+    total_x: float = 0.5  # centre of the lines (fraction of the width; job workout.timer_position)
     total_y: float = 0.15  # centre of the white line (fraction of the height)
     rest_y: float = 0.20  # centre of the red line
     digit: float = 0.056  # digit height (fraction of the width)
     total_color: tuple = (245, 245, 245, 255)
     rest_color: tuple = (180, 0, 0, 255)
     outline_color: tuple = (20, 20, 20, 230)
+    show_rest: bool = True  # False: only the white total (job workout.timer_rest: false; user, Day 100)
 
 
 @dataclass(frozen=True)
@@ -169,8 +171,11 @@ class Renderer:
         mask = Image.new("L", (self.w, self.h), 0)
         md = ImageDraw.Draw(mask)
         colored = []
-        for text, yc, color in ((total, self.s.total_y, self.s.total_color), (rest, self.s.rest_y, self.s.rest_color)):
-            x = (self.w - self._width(text)) // 2
+        lines = [(total, self.s.total_y, self.s.total_color)]
+        if self.s.show_rest:
+            lines.append((rest, self.s.rest_y, self.s.rest_color))
+        for text, yc, color in lines:
+            x = round(self.s.total_x * self.w - self._width(text) / 2)
             y = round(yc * self.h - self.dh / 2)
             polys = []
             for ch in text:
@@ -199,7 +204,7 @@ class Renderer:
         return self._cache[("", "")]
 
     def png(self, total: str, rest: str) -> bytes:
-        key = (total, rest)
+        key = (total, rest if self.s.show_rest else "-")
         if key not in self._cache:
             buf = io.BytesIO()
             self.draw(total, rest).save(buf, "PNG", compress_level=1)

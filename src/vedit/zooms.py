@@ -217,15 +217,31 @@ def word_candidates(words: list[TlWord], envs: dict[str, Envelope], fps: Fractio
         why = [f"+{loud:.0f} dB"] if loud >= 1 else []
         why += ["!"] if excl else []
         why += ["number"] if digit else []
-        end = None
-        for x in words[i:]:  # zoom holds to the end of the phrase
-            if x.source != w.source:
-                break
-            end = x.end
-            if x.seg_end or x.text.endswith(SENTENCE_END + CLAUSE_END):
-                break
-        out.append(Emphasis(w.start, end, round(score, 1), f"stressed word '{w.text}' ({', '.join(why)})"))
+        out.append(Emphasis(w.start, _phrase_end(words, i), round(score, 1),
+                            f"stressed word '{w.text}' ({', '.join(why)})"))
     return out
+
+
+def _phrase_end(words: list[TlWord], i: int) -> int | None:
+    """Timeline frame where the phrase of words[i] ends: an emphasis zoom holds to it."""
+    end = None
+    for x in words[i:]:
+        if x.source != words[i].source:
+            break
+        end = x.end
+        if x.seg_end or x.text.endswith(SENTENCE_END + CLAUSE_END):
+            break
+    return end
+
+
+FORCED_SCORE = 99.0  # forced emphasis (e.g. the day number of a workout intro) beats every stressed word
+
+
+def forced_candidates(words: list[TlWord], force: list[tuple[int, str]]) -> list[Emphasis]:
+    """Emphasis zooms the build asks for: (index into words, why), e.g. the "101" of "Este es el día 101"
+    in every workout video (user, Day 101: "me gustó mucho el zoom en el 101")."""
+    return [Emphasis(words[i].start, _phrase_end(words, i), FORCED_SCORE, f"{why} '{words[i].text}'")
+            for i, why in force if 0 <= i < len(words)]
 
 
 def peak_candidates(tl: Timeline, envs: dict[str, Envelope], p: ZoomParams) -> list[Emphasis]:
@@ -361,7 +377,9 @@ def apply(tl: Timeline, p: ZoomParams, emphases: dict[int, Emphasis]) -> list[Zo
     short = round(p.punch_min * fps)
 
     def framing_end(clip: Clip | None) -> float:
-        if clip is None:
+        # A set / work segment / muted carrier is its own shot: its plan framing (a close x1.8 moved
+        # down onto push-ups) is no rhythm zoom to keep; copying it cut his face off (user, Day 101 1:07).
+        if clip is None or clip.video_only:
             return 1.0
         if clip.scale_keys:
             return clip.scale_keys[-1][1]
@@ -436,8 +454,12 @@ def upscale_warnings(tl: Timeline, zooms: list[Zoom], fill: bool = False, base: 
             for f, m in worst.values()]
 
 
-def plan(tl: Timeline, p: ZoomParams, envs: dict[str, Envelope], words: list[TlWord] | None) -> tuple[list[Zoom], str]:
-    """Pick emphasis moments and apply all zoom rules. Returns (zooms, emphasis source used)."""
+def plan(tl: Timeline, p: ZoomParams, envs: dict[str, Envelope], words: list[TlWord] | None,
+         force: list[tuple[int, str]] | None = None) -> tuple[list[Zoom], str]:
+    """Pick emphasis moments and apply all zoom rules. Returns (zooms, emphasis source used).
+
+    force: (index into words, why) of words that always get an emphasis zoom (unless emphasis is off).
+    """
     mode = p.emphasis
     if mode == "auto":
         mode = "words" if words else "loudness"
@@ -448,6 +470,8 @@ def plan(tl: Timeline, p: ZoomParams, envs: dict[str, Envelope], words: list[TlW
     else:
         mode = "off" if mode == "off" else "off (no transcript)"
         cands = []
+    if force and words and p.emphasis != "off":
+        cands = forced_candidates(words, force) + cands
     return apply(tl, p, select(cands, tl, p)), mode
 
 

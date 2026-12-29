@@ -12,7 +12,7 @@ skill `daily-workout` (`.claude/skills/daily-workout/SKILL.md`). Plans follow
 | # | Part | Length | How |
 |---|---|---|---|
 | 1 | Teaser (optional) | ~1 s | a jump or a rep before the intro; only when the footage has a good one |
-| 2 | Intro | 3-8 s | "Hoy es el día N, viendo si puedo ponerme mamado haciendo 20 minutos de ejercicio al día" (+ what today is: "hoy toca pierna"). Title `DÍA N` over its first 2-3 s |
+| 2 | Intro | 3-8 s | "Hoy es el día N, viendo si puedo ponerme mamado haciendo 20 minutos de ejercicio al día" (+ what today is: "hoy toca pierna"). Title `DÍA N` over its first 2-3 s; the number he says gets an emphasis push-in (always: the build forces it under the `DÍA N` title, user Day 101) |
 | 3 | Day-1 comparison | 2-4 s | "este soy yo en el día 1 y así me veo ahora": a Day-1 b-roll clip over his line (table below). Here or after the after-poses |
 | 4 | Before poses | 4-10 s | front, double biceps, side, back (~1 s each), as filmed |
 | 5 | Watch start | 1-2 s | watch close-up at 00:00, "vamos a darle" / "corre tiempo". **The music changes here** (`music_changes`) (and the timer starts, `timer.start`, when `workout.timer` is on) |
@@ -32,6 +32,12 @@ Target 80-110 s. Keep the chronological order (no re-ordering), except the Day-1
   35-60 s, each set 2-6 s on screen.
 - Rest between sets is cut. Keep the short spoken rep counts only when they add something; the title
   says the count.
+- A set the detector missed: one rep of it at normal speed as b-roll of the day's clip (a moving stretch,
+  not the pause at the top) over a short carrier, e.g. his spoken count after the round, with
+  `"sound": "off"` and `"zoom": "none"` on the carrier: the count's own sound under the b-roll sounds odd
+  (user, Day 101).
+- Many identical rounds (an EMOM): every other round close (plan `scale` + `position`; push-ups: `1.8`,
+  `[0, 39]`, the body is in the lower half), and the total-only timer if he asks (Days 100-101).
 
 ## Titles (Montserrat SemiBold, white, centred)
 
@@ -94,7 +100,11 @@ its sound is muted (his voice goes on).
 
 **Off for now (user, 2026-12-12):** he did not like how the drawn timers look and will film a physical
 watch instead. Plans get no `timer` unless the job sets `workout.timer: true`. The rest of this section
-describes the layer for when it is turned back on.
+describes the layer for when it is turned back on. Day 100 (2026-12-28, an EMOM of one exercise): he asked
+for the total only, "solamente el timer del ejercicio, no el del descanso": job `workout.timer_rest: false`
+leaves the red line out, and `workout.timer_position: [0.17, 0.14]` put it top left over the wall: he stood
+close to the camera, so top centre covered his head and eyes. Twenty identical rounds also got a framing change:
+plan `scale: 1.5` + `position: [0, -12]` (head kept in when he stands) on every other round's glimpse.
 
 
 Two lines of seven-segment digits (MM:SS) at the top centre, as in the published videos (measured on

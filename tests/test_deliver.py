@@ -74,6 +74,20 @@ def test_fcpxml_caption_layer_is_pointed_at_its_copy(tmp_path):
         dl.fcpxml_with_layer(text, tmp_path / "other.mov", new)
 
 
+def test_fcpxml_timer_layer_is_pointed_at_its_copy_too(tmp_path):
+    from vedit import report as rp
+    from vedit.exporters.fcpxml import file_url
+
+    files = rp.outputs_for(tmp_path / "out" / "a_edit_v002.json")
+    assert files["timer"].name == "a_edit_v002_timer.mov"  # the name cli._timer_layer renders
+    edit = tmp_path / "Dia 100" / "Archivos de edición"
+    text = f'<asset src="{file_url(files["captions"])}"/><asset src="{file_url(files["timer"])}"/>'
+    out = dl.fcpxml_with_layer(text, files["captions"], edit / "dia100_subtitulos.mov")
+    out = dl.fcpxml_with_layer(out, files["timer"], edit / "dia100_timer.mov")
+    assert file_url(edit / "dia100_subtitulos.mov") in out and file_url(edit / "dia100_timer.mov") in out
+    assert file_url(files["captions"]) not in out and file_url(files["timer"]) not in out
+
+
 def test_workout_job_from_a_day_folder(tmp_path):
     day = tmp_path / "Dias 91 a 120" / "Dia 96"
     day.mkdir(parents=True)
@@ -168,6 +182,51 @@ def test_profiles_keep_the_footage_quality():
     assert dl.final_for("youtube", 1920, 1080, 30).video_kbps == 16000
     assert "scale=1080:1920:flags=lanczos" in " ".join(dl.video_args(30, 1, t))
     assert "5.1" in dl.video_args(30, 1, y)
+
+
+def test_h264_level_fits_the_size_and_rate():
+    assert dl.final_for("youtube", 1920, 1080, 30).level == "4.1"  # 32 Mbit buffer: over 4.0's 31.25
+    assert dl.final_for("youtube", 1080, 1920, 59.94).level == "4.2"
+    assert dl.final_for("youtube", 2560, 1440, 30).level == "5.0"
+    assert dl.final_for("youtube", 3840, 2160, 59.94).level == "5.2"
+    y = dl.final_for("youtube", 1728, 3072, 29.97)  # DJI vertical: 621k macroblocks/s, over 5.0's 590k
+    assert y.video_kbps == 24000 and y.level == "5.1"
+
+
+def _tl_on(w: int, h: int, tw: int = 1080, th: int = 1920):
+    from fractions import Fraction
+
+    from vedit.probe import MediaInfo
+    from vedit.timeline import Clip, Timeline
+    m = MediaInfo(path="E:/x/DJI_0001.MP4", kind="video", size=1, hash="h", duration=60.0, fps="30000/1001",
+                  frames=1798, width=w, height=h)
+    return Timeline("t", Fraction(30000, 1001), tw, th, [Clip(m, "V1", 0, 900, src_in=0)])
+
+
+def test_youtube_is_made_at_the_cameras_size():
+    assert dl.footage_size(_tl_on(1728, 3072)) == (1728, 3072)  # DJI vertical on the 1080x1920 workout timeline
+    assert dl.footage_size(_tl_on(3240, 5760)) == (2160, 3840)  # never above 4K
+    assert dl.footage_size(_tl_on(3840, 2160)) == (1080, 1920)  # landscape on portrait (blur): no detail to gain
+    assert dl.footage_size(_tl_on(720, 1280)) == (1080, 1920)  # smaller footage: never scaled up
+    assert dl.footage_size(_tl_on(1080, 1920)) == (1080, 1920)
+
+
+def test_render_at_a_size_above_the_timeline(vroot, media_dir):
+    from fractions import Fraction
+
+    from vedit import preview as pv
+    from vedit.probe import probe
+    from vedit.timeline import Clip, Timeline, Title
+    m = probe(media_dir / "clip_A_portrait.mp4")  # 1080x1920
+    tl = Timeline("big", Fraction(m.fps), 540, 960, [Clip(m, "V1", 0, 20, src_in=0)],
+                  titles=[Title("DÍA 7", "V3", 0, 20)])
+    assert dl.footage_size(tl) == (1080, 1920)
+    out = vroot / "output" / "big.mp4"
+    pv.render(tl, out, size=(1080, 1920))
+    r = subprocess.run([find_exe("ffprobe"), "-v", "error", "-count_frames", "-select_streams", "v",
+                        "-show_entries", "stream=width,height,nb_read_frames", "-of", "csv=p=0", str(out)],
+                       capture_output=True, text=True, check=True)
+    assert r.stdout.strip() == "1080,1920,20"
 
 
 def test_post_text_puts_credits_before_the_hashtags(tmp_path):

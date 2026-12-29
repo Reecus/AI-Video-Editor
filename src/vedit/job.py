@@ -164,6 +164,10 @@ class WorkoutSettings(BaseModel):
     glimpse: float = Field(1.5, gt=0, le=6)  # s on the timeline for a set shown as a glimpse
     glimpse_speed: float = Field(8.0, ge=1.5, le=16)
     timer: bool = False  # off by default (user, 2026-12-12: a real watch on camera instead); the timer layer (total white, rest red) over the plan's `timer` range (vedit.timer)
+    timer_rest: bool = True  # the red rest line under the total; false: the total only (user, Day 100)
+    # centre of the white line, fractions of the width / height (default top centre, as in Dia92); Day 100:
+    # [0.17, 0.14], top left, over the wall (he stood close to the camera: top centre covered his head)
+    timer_position: tuple[float, float] = (0.5, 0.15)
 
 
 class TimelapseSettings(BaseModel):

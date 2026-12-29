@@ -46,8 +46,12 @@ decisions [docs/talking_vlog_roadmap.md](docs/talking_vlog_roadmap.md).
 - Workout template (all exercise videos): [docs/workout_template.md](docs/workout_template.md), job template
   `jobs/_workout.yaml` (measured from the published Dia30-92 renders): shape, titles, Day-1 comparison b-roll,
   intro -> workout music (`music.playlist` + plan `music_changes`), asides left to the user at preview.
-  Timer layer (vedit.timer, plan `timer`: white total / red rest, real time, faster in sped-up clips; a render) is off by default (`workout.timer: true`): the user films a real watch.
-  Subtitles never show under a plan title. Music: `python scripts/music_library.py` lists usable tracks;
+  Timer layer (vedit.timer, plan `timer`: white total / red rest, real time, faster in sped-up clips; a render) is off by default (`workout.timer: true`): the user films a real watch;
+  `workout.timer_rest: false` = the total only, `workout.timer_position` moves it (Day 100). Plan `scale` (+ `position`)
+  on a set: a fixed close framing (vary repeated rounds).
+  Subtitles never show under a plan title. The day number he says under the `DÍA N` title always gets an
+  emphasis push-in (forced by the build). Plan `"sound": "off"` plays a speech segment picture only (a carrier
+  under the b-roll of a set the detector missed). Music: `python scripts/music_library.py` lists usable tracks;
   a copyright note in a track's credits/creditos.txt makes the build refuse it.
 - Build / timelapse videos (`timelapse.enabled`): wordless footage becomes digest `work` segments (kept whole,
   ≤ `chunk` s, with a motion/change summary from keyframes, vedit.motion, cached); plans give each a `speed` (1-100)
@@ -126,11 +130,12 @@ decisions [docs/talking_vlog_roadmap.md](docs/talking_vlog_roadmap.md).
 - `python -m vedit storyboard <plan.json>`: one frame per planned segment with its title -> `<plan>_storyboard.png`
   (review before building; reads DJI .LRF twins when present).
 - `python -m vedit deliver <timeline.json> --to <footage folder> [--tagline ...] [--name ...] [--yes] [--dry-run]`:
-  `Archivos de edición/` (FCPXML pointed at a copy of the caption layer, SRT, report, creditos.txt) + `Export/`
+  `Archivos de edición/` (FCPXML pointed at copies of the caption and timer layers, SRT, report, creditos.txt) + `Export/`
   (`<name>.mp4`: 1080x1920 H.264 High 2-pass 16 Mbps, AAC 320k, -14 LUFS, from a full-size master of the
   originals; `descripcion.txt`). A render of minutes: dry-run first, ask, then `--yes`.
-  `--profile tiktok|instagram|youtube` (`<name>_<profile>.mp4`: social = 1080 short side; youtube = the timeline size,
-  YouTube bitrates), `--post <file>` (post text + credits), `--thumbnail <png>`, `--video-only` (another platform's MP4).
+  `--profile tiktok|instagram|youtube` (`<name>_<profile>.mp4`: social = 1080 short side; youtube = the camera's size
+  when bigger than the timeline with its shape, up to 4K, titles/subtitles drawn at it (DJI 1728x3072 on a 1080x1920
+  workout timeline), YouTube bitrates, H.264 level computed), `--post <file>` (post text + credits), `--thumbnail <png>`, `--video-only` (another platform's MP4).
 - `python scripts/score_sets.py edit_plans/<name>/<name>_sets_truth.json`: score workout set detection against
   hand-marked sets (missed exercise s / rest shown s; dia95 has one). `python scripts/set_check_timeline.py <digest.json>`:
   whole source + detected-set markers as an EDL (Resolve ignores FCPXML clip markers, resolve_notes §11).

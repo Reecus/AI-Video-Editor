@@ -2,8 +2,9 @@
 
 `vedit deliver <timeline.json> --to <media folder>` writes, inside that folder (vedit.project.check_delivery):
 
-  Archivos de edición/  <name>.fcpxml (media paths unchanged; the caption layer pointed at its copy here),
+  Archivos de edición/  <name>.fcpxml (media paths unchanged; the rendered layers pointed at their copies here),
                         <name>.srt, <name>_subtitulos.mov (when the timeline has a caption layer),
+                        <name>_timer.mov (when it has a timer layer),
                         <name>_reporte.md, creditos.txt (music credits)
   Export/               <name>.mp4 (the final video), descripcion.txt (text for the post)
 
@@ -17,9 +18,10 @@ It is encoded from a full-size master made by vedit.preview (quality=MASTER) fro
 
 Profiles (`--profile`, talking-vlog; without one: the TikTok/Instagram final above, named <name>.mp4):
   tiktok / instagram: at most 1080 px on the short side (the apps re-compress anything bigger), 16 Mbps.
-  youtube: the timeline's own size (the footage's, up to 4K), at YouTube's recommended upload bitrates for
+  youtube: the footage's own size (footage_size: the timeline's, or the camera's when it is bigger with the
+  same shape, up to 4K; titles and subtitles drawn at it), at YouTube's recommended upload bitrates for
   SDR (support.google.com/youtube/answer/1722171, 2026-12) or a little above: 2160p 45 / 68 Mbps (30 / 60 fps),
-  1440p 24 / 36, 1080p 16 / 24, smaller 8 / 12. H.264 level follows the size and rate.
+  1440p 24 / 36, 1080p 16 / 24, smaller 8 / 12 (by the short side). H.264 level computed from the size and rate.
 """
 
 from __future__ import annotations
@@ -75,15 +77,62 @@ def final_for(profile: str | None, width: int, height: int, fps: float) -> Final
         level = "4.2"
         return Final(size=size, level=level)
     if short >= 2160:
-        mbps, level = (68, "5.2") if fast else (45, "5.1")
+        mbps = 68 if fast else 45
     elif short >= 1440:
-        mbps, level = (36, "5.1") if fast else (24, "5.0")
+        mbps = 36 if fast else 24
     elif short >= 1080:
-        mbps, level = (24, "4.2") if fast else (16, "4.1")
+        mbps = 24 if fast else 16
     else:
-        mbps, level = (12, "4.1") if fast else (8, "4.0")
+        mbps = 12 if fast else 8
     k = mbps * 1000
-    return Final(video_kbps=k, max_kbps=round(k * 1.25), buf_kbps=k * 2, level=level)
+    mx, buf = round(k * 1.25), k * 2
+    return Final(video_kbps=k, max_kbps=mx, buf_kbps=buf, level=h264_level(width, height, fps, mx, buf))
+
+
+# H.264 levels (ITU-T H.264 Table A-1): max macroblocks per frame and per second, max bit rate and
+# CPB size in kbit for the High profile (1.25 x the Main values, Table A-2).
+_LEVELS = (("4.0", 8192, 245760, 25000, 31250), ("4.1", 8192, 245760, 62500, 78125),
+           ("4.2", 8704, 522240, 62500, 78125), ("5.0", 22080, 589824, 168750, 168750),
+           ("5.1", 36864, 983040, 300000, 300000), ("5.2", 36864, 2073600, 300000, 300000),
+           ("6.0", 139264, 4177920, 300000, 300000), ("6.1", 139264, 8355840, 600000, 600000),
+           ("6.2", 139264, 16711680, 1000000, 1000000))
+
+
+def h264_level(width: int, height: int, fps: float, max_kbps: int, buf_kbps: int) -> str:
+    """The lowest H.264 High level (from 4.0) that fits this size, rate and bit rate.
+
+    Not only the usual sizes: 1728x3072 at 29.97 fps needs 5.1 (621k macroblocks/s, over 5.0's 590k).
+    """
+    mbs = -(-width // 16) * -(-height // 16)
+    for name, fs, mbps, br, cpb in _LEVELS:
+        if mbs <= fs and mbs * fps <= mbps and max_kbps <= br and buf_kbps <= cpb:
+            return name
+    return _LEVELS[-1][0]
+
+
+YOUTUBE_MAX_SHORT = 2160  # px: the youtube final is never made larger than 4K
+
+
+def footage_size(tl) -> tuple[int, int]:
+    """The size of the youtube final: the main footage's own size when it is bigger than the timeline and has
+    its shape (a 1080x1920 workout timeline on 1728x3072 DJI footage -> 1728x3072), else the timeline's.
+
+    The master is then drawn at that size from the originals (titles and subtitles too), so the upload keeps
+    the camera's detail: YouTube gives uploads above 1080p a better encode. Landscape footage on a portrait
+    timeline (the blur reframe) has no detail to gain, so it keeps the timeline size.
+    """
+    use: dict[tuple[int, int], int] = {}
+    for c in tl.track("V1"):
+        if c.media.width and c.media.height:
+            wh = (c.media.width, c.media.height)
+            use[wh] = use.get(wh, 0) + c.duration
+    if not use:
+        return tl.width, tl.height
+    mw, mh = max(use, key=use.get)
+    if abs(mw / mh - tl.width / tl.height) > 0.01 or min(mw, mh) <= min(tl.width, tl.height):
+        return tl.width, tl.height
+    k = min(mw / tl.width, mh / tl.height, YOUTUBE_MAX_SHORT / min(tl.width, tl.height))
+    return _even(tl.width * k), _even(tl.height * k)
 
 
 def free_path(folder: Path, name: str) -> Path:
@@ -171,7 +220,7 @@ def day_number(text: str) -> int | None:
 
 
 def fcpxml_with_layer(text: str, old: Path, new: Path) -> str:
-    """The FCPXML with the caption layer's media URL moved from `old` to `new`."""
+    """The FCPXML with a rendered layer's media URL (caption layer, timer layer) moved from `old` to `new`."""
     from vedit.exporters.fcpxml import file_url  # the exporter's own URL form
 
     a, b = file_url(old), file_url(new)

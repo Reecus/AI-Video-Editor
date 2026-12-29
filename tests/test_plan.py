@@ -513,3 +513,28 @@ def test_broll_scale_and_position_line_a_shot_up():
     assert c.frame_scale == 1.92 and c.scale == pytest.approx(3.1605, abs=1e-3)  # fill kept, scale on top
     assert c.position == pytest.approx((0.145 * 1080, -0.015 * 1920))
     assert tl.validate() == []
+
+
+def test_sound_off_plays_a_speech_segment_picture_only():
+    # Day 101: the spoken counts '6', '7', '8' only carry a b-roll of each round; their own sound was odd
+    from vedit import subtitles as subs
+    d = make_digest()
+    p = pl.Plan.model_validate(plan_dict(d, segments=[
+        {"id": "S004", "role": "hook", "reason": "strong"},
+        {"id": "S001", "reason": "carrier", "zoom": "none", "sound": "off"}, {"id": "S002", "reason": "context"}]))
+    r = pl.check(p, d)
+    assert r.ok, r.errors
+    assert pl.describe_zoom(r.placed[1].zoom) == "no zoom, muted" and pl.describe_zoom(r.placed[2].zoom) == ""
+    linked = [video(), video("D:/F/take2.mp4", 600, h_="h2")]
+    tl, _ = pl.build_timeline(p, d, linked, {})
+    muted = next(c for c in tl.track("V1") if c.name.startswith("S001"))
+    spoken = next(c for c in tl.track("V1") if c.name.startswith("S002"))
+    assert muted.video_only and muted.volume_db == -96.0 and not spoken.video_only
+    words = {"D:/F/take1.mp4": [tr.Word(1.0, 1.5, "Uno."), tr.Word(3.0, 3.5, "Dos."), tr.Word(12.0, 12.6, "Tres.")]}
+    tl_words, dropped = subs.retime(tl, words)
+    assert [w.text for w in tl_words] == ["Tres.", "Dos."] and dropped == []  # no subtitle, not "removed" either
+    rev = pl.Revision.model_validate({"request": "sound back", "ops": [{"op": "update", "id": "S001", "sound": "on"}]})
+    p2, log = pl.apply_revision(p, rev)
+    assert next(s for s in p2.segments if s.id == "S001").sound is None and "sound on" in log[-1]
+    with pytest.raises(Exception):
+        pl.PlanSegment.model_validate({"id": "S001", "reason": "x", "sound": "loud"})

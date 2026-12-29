@@ -40,6 +40,19 @@ def test_glob_recursive(footage, tmp_path):
     assert roots == [footage.resolve()]
 
 
+def test_brackets_in_a_real_name_are_not_a_pattern(tmp_path):
+    # NCS tracks: "Max Brhon - Cyberpunk [NCS Release].mp3" (a glob would read [..] as a set)
+    d = tmp_path / "Max Brhon - Cyberpunk"
+    d.mkdir()
+    track = d / "Max Brhon - Cyberpunk [NCS Release].mp3"
+    track.write_bytes(b"x")
+    files, roots = media.collect([str(track)], "audio", tmp_path)
+    assert files == [track.resolve()] and roots == [track.resolve()]
+    # a pattern that names no real path is still a glob
+    files, _ = media.collect([str(d / "*.mp3")], "audio", tmp_path)
+    assert files == [track.resolve()]
+
+
 def test_relative_paths_use_base(footage, tmp_path):
     files, _ = media.collect(["Mis Vídeos/rodaje/take1.mp4"], "video", tmp_path)
     assert files == [(footage / "take1.mp4").resolve()]

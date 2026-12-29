@@ -83,7 +83,9 @@ def collect(specs: list[str | Path], kind: str, base: Path) -> tuple[list[Path],
 
     for spec in specs:
         p = expand(spec, base)
-        if _GLOB_CHARS.search(str(p)):
+        # a real file or folder named with brackets ("Track [NCS Release].mp3") is that
+        # path, not a pattern: only paths that do not exist are tried as globs
+        if _GLOB_CHARS.search(str(p)) and not p.exists():
             matches = sorted(
                 (Path(m) for m in glob.glob(str(p), recursive=True)),
                 key=lambda m: [_natural_key(x) for x in [m.parent, m]],

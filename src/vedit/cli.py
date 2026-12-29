@@ -26,7 +26,7 @@ import argparse
 import json
 import sys
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from fractions import Fraction
 from pathlib import Path
 
@@ -673,7 +673,8 @@ def _timer_layer(cut: Cut, args: argparse.Namespace, timer: dict, base: Path) ->
 
     tl, fps = cut.tl, cut.fps
     start, end, rs = timer["start"], timer["end"], timer["runs"]
-    style = tm.TimerStyle()
+    (tx, ty), w = cut.job.workout.timer_position, cut.job.workout
+    style = tm.TimerStyle(show_rest=w.timer_rest, total_x=tx, total_y=ty, rest_y=ty + 0.05)
     out = {"start": start, "end": end, "style": asdict(style), "overlay": None,
            "runs": [[r.a, r.b, r.total, r.rest] for r in rs]}
     mov = base.with_name(base.name + "_timer.mov")
@@ -769,7 +770,7 @@ def _apply_zooms(cut: Cut, style: str, words: list | None, args: argparse.Namesp
         for m, link in zip(cut.infos, cut.linked):
             if m.audio and link.path not in envs:
                 envs[link.path] = zm.loudness(m, stream, use_cache=not args.no_cache)
-    zooms, mode = zm.plan(cut.tl, p, envs, words)
+    zooms, mode = zm.plan(cut.tl, p, envs, words, force=_day_number_word(cut, words))
     rmode = _reframe_mode(cut.job, args)
     warnings = zm.upscale_warnings(cut.tl, zooms, fill=rmode in ("face", "center"),
                                    base=_reframe_zoom(cut.job, args) if rmode == "blur" else 1.0)
@@ -785,6 +786,27 @@ def _apply_zooms(cut: Cut, style: str, words: list | None, args: argparse.Namesp
     for w in warnings:
         print(f"  ! {w}")
     return zm.report(zooms, p, style, mode, warnings)
+
+
+def _day_number_word(cut: Cut, words: list | None) -> list[tuple[int, str]]:
+    """Workout videos: the day number he says under the plan's "DÍA N" title always gets the emphasis
+    push ("Este es el día 101": user, Day 101, for every daily-workout video). [(index into words, why)]"""
+    if not (cut.job.workout.sets and cut.ending and words):
+        return []
+    import re
+    for t in cut.ending.get("titles", []):
+        m = re.match(r"\s*D[IÍ]A\s+(\d+)", t["text"], re.IGNORECASE)
+        clip = next((c for c in cut.tl.track("V1") if c.name == t["clip"]), None) if m else None
+        if clip is None:
+            continue
+        seg_in = clip.rec_in + t["in_clip"]
+        seg_out = seg_in + t["seg_len"]
+        for i, w in enumerate(words):
+            if seg_in <= w.start < seg_out and "".join(ch for ch in w.text if ch.isdigit()) == m.group(1):
+                return [(i, "the day number of the workout intro")]
+        print(f"  ! zooms: '{m.group(1)}' not said under the title {t['text']!r}: no day-number zoom")
+        return []
+    return []
 
 
 def cmd_zooms(args: argparse.Namespace) -> int:
@@ -1887,6 +1909,7 @@ def cmd_deliver(args: argparse.Namespace) -> int:
     name = args.name or job.get("name") or js.stem.split("_")[0]
     day = dl.day_number(name) or dl.day_number(folder.name)
     has_layer = any(c.name == "captions" for c in tl.clips)
+    has_timer = any(c.name == "timer" for c in tl.clips)  # the rendered timer layer (job workout.timer)
     mus = r.get("music") or {}
     tracks = [x["file"] for x in mus["playlist"]] if mus.get("playlist") else ([mus["file"]] if mus.get("file") else [])
     credits, missing = dl.music_credits(tracks, credits_text)
@@ -1896,7 +1919,10 @@ def cmd_deliver(args: argparse.Namespace) -> int:
     thumb = Path(args.thumbnail) if args.thumbnail else None
     if thumb is not None and not thumb.is_file():
         raise ValueError(f"thumbnail not found: {thumb}")
-    f = dl.final_for(args.profile, tl.width, tl.height, float(tl.fps))
+    # youtube: at the camera's size when it is bigger than the timeline (titles and subtitles drawn at it)
+    master_size = dl.footage_size(tl) if args.profile == "youtube" else (tl.width, tl.height)
+    bigger = master_size != (tl.width, tl.height)
+    f = dl.final_for(args.profile, *master_size, float(tl.fps))
     suffix = f"_{args.profile}" if args.profile else ""
 
     plan: list[tuple[str, Path | None, Path]] = []  # (what, source or None = made here, destination)
@@ -1905,6 +1931,8 @@ def cmd_deliver(args: argparse.Namespace) -> int:
         plan.append(("subtitles", files["subtitles"], dl.free_path(edit_dir, f"{name}.srt")))
     if has_layer:
         plan.append(("caption layer", files["captions"], dl.free_path(edit_dir, f"{name}_subtitulos.mov")))
+    if has_timer:
+        plan.append(("timer layer", files["timer"], dl.free_path(edit_dir, f"{name}_timer.mov")))
     if files["report"].exists():
         plan.append(("report", files["report"], dl.free_path(edit_dir, f"{name}_reporte.md")))
     if credits:
@@ -1922,11 +1950,13 @@ def cmd_deliver(args: argparse.Namespace) -> int:
     print(f"deliver {js.name} ({fmt_hms(secs)}, {tl.width}x{tl.height} {fps_label(tl.fps)} fps) -> {folder}")
     for what, src, dst in plan:
         print(f"  {what:14s} {dst.parent.name}/{dst.name}" + (f"   <- {src.name}" if src else ""))
-    out_size = f.size or (tl.width, tl.height)
+    out_size = f.size or master_size
     print(f"  final video: {out_size[0]}x{out_size[1]}" + (f" ({args.profile})" if args.profile else "")
+          + (" = the footage's size, above the timeline's" if bigger else "")
           + f", H.264 High {f.level}, 2 passes, {f.video_kbps / 1000:g} Mbps (max {f.max_kbps / 1000:g}), "
           f"AAC {f.audio_kbps} kbps, {f.lufs:g} LUFS; ~{_size(int(secs * (f.video_kbps + f.audio_kbps) * 125))}; "
-          + ("subtitles from the caption layer" if has_layer else "subtitles drawn in the job's look"))
+          + ("subtitles from the caption layer" if has_layer and not bigger else "subtitles drawn in the job's look"
+             + (" at that size" if bigger else "")))
     if missing:
         print(f"  ! no music credit for {', '.join(missing)}: add it to descripcion.txt yourself")
     if not has_layer and job.get("style", {}).get("subtitles", True):
@@ -1945,9 +1975,12 @@ def cmd_deliver(args: argparse.Namespace) -> int:
         if src is None:
             continue
         dst = project.check_delivery(dst)
-        if what == "timeline" and has_layer:
-            layer_dst = next(d for w, _, d in plan if w == "caption layer")
-            text = dl.fcpxml_with_layer(src.read_text(encoding="utf-8"), files["captions"], layer_dst)
+        if what == "timeline" and (has_layer or has_timer):
+            text = src.read_text(encoding="utf-8")
+            for w, key in (("caption layer", "captions"), ("timer layer", "timer")):
+                layer_dst = next((d for x, _, d in plan if x == w), None)
+                if layer_dst is not None:  # the rendered layer pointed at its copy next to the FCPXML
+                    text = dl.fcpxml_with_layer(text, files[key], layer_dst)
             with open(dst, "x", encoding="utf-8", newline="") as fh:
                 fh.write(text)
         else:
@@ -1963,11 +1996,15 @@ def cmd_deliver(args: argparse.Namespace) -> int:
         shutil.rmtree(work)  # leftovers of an interrupted delivery (ours, under cache/)
     work.mkdir(parents=True)
     master = work / "master.mkv"
-    srt = files["subtitles"] if not has_layer and files["subtitles"].exists() else None
+    mtl = tl
+    if bigger:  # the rendered layers are made at the timeline size: draw them again at the master's
+        drop = {"captions"} | ({"timer"} if r.get("timer") else set())
+        mtl = replace(tl, clips=[c for c in tl.clips if c.name not in drop])
+    srt = files["subtitles"] if (bigger or not has_layer) and files["subtitles"].exists() else None
     cues = [(c["start"], c["end"], c["text"]) for c in r.get("cues", [])] if srt else None
-    timer = r.get("timer") if not any(c.name == "timer" for c in tl.clips) else None
-    pv.render(tl, master, srt=srt, srt_style=(r.get("captions") or {}).get("style"), cues=cues, timer=timer,
-              quality=pv.MASTER, on_progress=lambda stage, x: print(
+    timer = r.get("timer") if not any(c.name == "timer" for c in mtl.clips) else None
+    pv.render(mtl, master, srt=srt, srt_style=(r.get("captions") or {}).get("style"), cues=cues, timer=timer,
+              quality=pv.MASTER, size=master_size if bigger else None, on_progress=lambda stage, x: print(
                   f"\r  master  {stage:7s} {x * 100:5.1f}%", end="", flush=True))
     print(f"\r  master rendered ({_size(master.stat().st_size)}, {time.time() - started:.0f}s)          ")
     dl.encode_final(master, final, tl.fps.numerator, tl.fps.denominator, f,

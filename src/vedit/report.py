@@ -54,6 +54,7 @@ def outputs_for(json_path: Path) -> dict[str, Path]:
         "timeline": base.with_suffix(".fcpxml"),
         "subtitles": base.with_suffix(".srt"),
         "captions": base.with_name(base.name + "_captions.mov"),
+        "timer": base.with_name(base.name + "_timer.mov"),
         "preview": base.with_name(base.name + "_preview.mp4"),
         "settings": json_path,
         "report": base.with_name(base.name + "_report.md"),
