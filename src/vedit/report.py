@@ -123,6 +123,36 @@ def to_markdown(r: dict, json_path: Path) -> str:
             out += ["**Low confidence (check these)**", ""]
             out += [f"- {x.get('id')}: {x.get('note')}" for x in plan["low_confidence"]] + [""]
 
+    dr = r.get("drop_in")
+    if dr:
+        lead, fall, land = dr.get("lead_frames", 0), dr.get("fall_frames", 0), dr.get("landing_frames", 0)
+        plate = dr.get("plate")
+        plate_txt = (f"still `{plate}` (light matched)" if isinstance(plate, str)
+                     else f"shot of `{Path((plate or {}).get('source', '')).name}` from frame {(plate or {}).get('frame')}")
+        out += ["## Drop-in intro", "",
+                f"- {_sec(lead, fps)} of empty room ({plate_txt}, V1), then he falls from above the frame in "
+                f"{_sec(fall, fps)} (gravity: one position keyframe per frame on the cutout, V3; his shadow fades in "
+                f"on V2), and the clip plays on from the contact frame {dr.get('contact_frame')} of "
+                f"`{Path(dr.get('source', '')).name}` for {_sec(land, fps)} (V1). The cut where he lands is never moved "
+                "by the beat sync.",
+                "- Files: " + ", ".join(f"`{f}`" for f in (dr.get("files") or {}).values()), ""]
+
+    for b in r.get("behind") or []:
+        out += [f"## Title behind him: \"{b['title']}\"", ""]
+        if b.get("twins"):
+            out.append(f"- He passes under the title (the top of his body at {b['lowest_top']:.1%} of the height, its "
+                       f"letters end at {b['letters_bottom']:.1%}) and is in front of it from {_sec(b['switch'], fps)}: "
+                       "a cut-out of him (BiRefNet on the original, gated by the person model and a clean plate of the "
+                       "room) plays above the title until it ends.")
+            out += [f"- `{x['file']}` on {x['track']}: twin of {x['clip']}, him from {_sec(x['from'], fps)} to "
+                    f"{_sec(x['to'], fps)}" for x in b["twins"]]
+        else:
+            low = f"{b['lowest_top']:.1%}" if b.get("lowest_top") is not None else "-"
+            out.append(f"- Not made: no pass under the title found (the top of his body got down to {low} of the "
+                       f"height, its letters end at {b['letters_bottom']:.1%}), or the cut-out was not confirmed. "
+                       "The title stays in front of him.")
+        out.append("")
+
     z = r.get("zooms")
     if z and z.get("zooms"):
         out += [f"## Zooms ({z.get('style')}, emphasis from {z.get('emphasis_from', '-')})", ""]
@@ -217,6 +247,17 @@ def to_markdown(r: dict, json_path: Path) -> str:
     if rf and rf.get("mode") == "blur":
         out.append(f"{n}. Blur: Effects > Gaussian Blur on one ` bg` clip (V1 track in Resolve, the lowest), Ctrl+C, "
                    "select the other ` bg` clips, Ctrl+Alt+V > Plug-ins.")
+        n += 1
+    if dr:
+        out.append(f"{n}. Drop-in: the cutout (`{(dr.get('files') or {}).get('cutout', 'dropin_cutout')}`) is on the top "
+                   "drop-in track; to change the fall, move its Position Y keyframes (Inspector > Transform).")
+        n += 1
+    for b in (x for x in (r.get("behind") or []) if x.get("twins")):
+        tw = b["twins"]
+        out.append(f"{n}. \"{b['title']}\": his cut-out ({', '.join('`' + x['file'] + '`' for x in tw)}) is on "
+                   f"{tw[0]['track']}, above the title, from {_sec(tw[0]['from'], fps)}; it is a copy of the clip under it "
+                   "with the same zoom. Grade the clip: copy the grade onto the cut-out too. Moving the title up or down "
+                   "is fine within the cut-out's band (6% of the height around the letters).")
         n += 1
     out.append(f"{n}. Optional: Proxy Media > Relink Proxy Media to `cache/edit_copies/proxy/` for smooth playback.")
     out += ["", "## Reproduce", ""]

@@ -630,3 +630,46 @@ New for long build videos (job `timelapse`, `music.playlist`, `assets.outro`, `v
 | 4 | The music fades out and stops before the outro; the outro's own music plays at full level | | |
 | 5 | Speech clips carry their gain (Inspector > Audio > Volume) | | |
 | 6 | Black box PNG (V2) over mod_44 covers the cabinet | | |
+
+## 22. Drop-in intro: Position keyframes, cutout PNG, shadow layer (2026-12-29)
+
+The workout intro hook (vedit.dropin, plan `drop_in`, workout_template.md): he falls from above the frame
+into the empty room and lands. First use of **Position keyframes** (only Scale keyframes were checked, §13).
+
+- **V1** `dropin_plate`: the empty room for 0.2 s + the fall. A shot of the clip at scale 1 (sound -96 dB)
+  when its light is within 1.5% of the landing frame and nothing moves in it, else a PNG still of it
+  with the light matched zone by zone (`<edit>_dropin_plate.png`).
+- **V3** `dropin_cutout`: the contact frame cut out (RGBA PNG at the clip's size, `<edit>_dropin_cutout.png`),
+  `<adjust-transform position="0 Y0">` with a `<param name="position">` keyframe per frame (gravity), from
+  `Y0` (his feet just above the top edge, % of the frame height, +y up) down to `0 0` at its last frame.
+- **V2** `dropin_shadow`: his shadow, transparent ProRes 4444 (`<edit>_dropin_shadow.mov`), fading in over
+  the fall's last 60%.
+- **V1** `dropin_landing`: the clip from the contact frame until he is steady, then the plan's first segment.
+- The preview converts pictures with the BT.709 matrix and tags every piece BT.709: an untagged picture
+  piece made pass 2 rebuild its filters and drop every frame after it (fixed 2026-12-29).
+
+| # | Check (first build with a `drop_in`) | Result | Notes |
+|---|--------------------------------------|--------|-------|
+| 1 | The cutout falls (Inspector > Transform > Position Y animates, keyframes on every frame of the fall) | | the first Position keyframes |
+| 2 | On its last frame it sits where he lands: no jump at the cut to `dropin_landing` | | if off: the position unit (§15) or anchor |
+| 3 | No colour or light jump between the PNG cutout / plate still and the clip (8-bit PNG vs 10-bit HEVC) | | fallback: ProRes 4444 instead of PNG |
+| 4 | The shadow layer is transparent and fades in | | |
+| 5 | The PNG plate still lasts its whole duration (18 frames at 29.97) | | |
+
+## 23. Title behind him: twin clip above the title (2026-12-30)
+
+He ducks under a title and stands up in front of it (vedit.behind, plan `titles[].behind`, Day 102). A title
+is a Basic Title; Resolve cannot mask it with the clip, so his cut-out plays above it as a second clip.
+
+- **V1** the clip (here `S005-S006`, one take thanks to `join_next`), with its zoom keyframes.
+- **V2** the title (`DÍA 102`), moved up with `<adjust-transform position="0 10">` (40% of the height).
+- **V(top)** `delante <V1 clip>`: the clip's twin, a transparent ProRes 4444 at the original's size
+  (`<edit>_delante_1.mov`): the same offset, length and Scale keyframes as the V1 clip, empty except from
+  the switch frame to the title's end, and only in a band of 6% of the height around the letters. Colour:
+  RGB 16-bit -> BT.709 yuva444p10, tagged BT.709 (matches the clip below within 1-3 levels).
+
+| # | Check (first build with `behind`) | Result | Notes |
+|---|-----------------------------------|--------|-------|
+| 1 | The twin sits exactly on the clip (no double edge on his outline while the zoom moves) | | the same keyframes on both: if Resolve eases them differently, set both to linear |
+| 2 | No colour patch around him in the band (twin vs clip) | | grade the clip: copy the grade to the twin |
+| 3 | The title's height after import matches the preview (Basic Title position, §18) | | a moved title only matters outside the 6% band |

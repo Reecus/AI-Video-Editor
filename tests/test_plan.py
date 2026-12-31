@@ -538,3 +538,21 @@ def test_sound_off_plays_a_speech_segment_picture_only():
     assert next(s for s in p2.segments if s.id == "S001").sound is None and "sound on" in log[-1]
     with pytest.raises(Exception):
         pl.PlanSegment.model_validate({"id": "S001", "reason": "x", "sound": "loud"})
+
+
+def test_consecutive_push_segments_are_one_continuous_push_across_the_cuts():
+    d = make_digest()
+    segs = [{"id": "S004", "reason": "line a", "zoom": "push"}, {"id": "S001", "reason": "line b", "zoom": "push"},
+            {"id": "S002", "reason": "line c", "zoom": "push"}]
+    tl, _ = pl.build_timeline(pl.Plan.model_validate(plan_dict(d, segments=segs)), d, [video(), video()], {})
+    v1 = tl.track("V1")
+    assert len(v1) == 3 and v1[0].scale_keys[0] == (0, 1.0)
+    for x, y in zip(v1, v1[1:]):  # each clip starts a little past where the one before ended
+        assert y.scale_keys[0][1] > x.scale_keys[-1][1] - 1e-9
+        assert y.scale_keys[0][1] - x.scale_keys[-1][1] < 0.01
+    assert v1[-1].scale_keys[-1][1] == pytest.approx(1.06)  # under PUSH_RUN s in all: one push
+    alone = pl.build_timeline(pl.Plan.model_validate(plan_dict(d, segments=[
+        {"id": "S004", "reason": "line a", "zoom": "push"}, {"id": "S001", "reason": "line b"},
+        {"id": "S002", "reason": "line c", "zoom": "push"}])), d, [video(), video()], {})[0].track("V1")
+    assert alone[0].scale_keys == [(0, 1.0), (alone[0].duration - 1, 1.06)]  # a lone push keeps its own ramp
+    assert alone[-1].scale_keys[0] == (0, 1.0)

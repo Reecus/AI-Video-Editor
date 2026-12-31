@@ -207,17 +207,29 @@ class _Builder:
         out = []
         base = c.frame_scale or 1.0
         pos = position_attr(c.position, self.tl.height)
-        if c.scale_keys:
+        if c.scale_keys or c.position_keys:
             start = self.local_start(c)
-            keys = "\n".join(
-                f'{ind}      <keyframe time="{rt(start + Fraction(off) / self.tl.fps, c.media.frame_rate, self.tl.fps)}" value="{_g(s * base)} {_g(s * base)}"/>'
-                for off, s in c.scale_keys
-            )
-            out.append(
-                f'{ind}<adjust-transform position="{pos}" anchor="0 0" scale="{_g(base)} {_g(base)}">\n'
-                f'{ind}  <param name="scale">\n{ind}    <keyframeAnimation>\n{keys}\n'
-                f"{ind}    </keyframeAnimation>\n{ind}  </param>\n{ind}</adjust-transform>"
-            )
+
+            def at(off: int) -> str:
+                return rt(start + Fraction(off) / self.tl.fps, c.media.frame_rate, self.tl.fps)
+
+            params = []
+            if c.scale_keys:
+                keys = "\n".join(f'{ind}      <keyframe time="{at(off)}" value="{_g(s * base)} {_g(s * base)}"/>'
+                                 for off, s in c.scale_keys)
+                params.append(f'{ind}  <param name="scale">\n{ind}    <keyframeAnimation>\n{keys}\n'
+                              f"{ind}    </keyframeAnimation>\n{ind}  </param>\n")
+                s0 = base
+            else:
+                s0 = (c.scale or 1.0) * base
+            if c.position_keys:  # keyframed offset (the drop-in's falling cutout); same unit as `position`
+                pos = position_attr(c.position_keys[0][1], self.tl.height)
+                keys = "\n".join(f'{ind}      <keyframe time="{at(off)}" value="{position_attr(xy, self.tl.height)}"/>'
+                                 for off, xy in c.position_keys)
+                params.append(f'{ind}  <param name="position">\n{ind}    <keyframeAnimation>\n{keys}\n'
+                              f"{ind}    </keyframeAnimation>\n{ind}  </param>\n")
+            out.append(f'{ind}<adjust-transform position="{pos}" anchor="0 0" scale="{_g(s0)} {_g(s0)}">\n'
+                       + "".join(params) + f"{ind}</adjust-transform>")
         elif c.scale is not None or c.frame_scale is not None or c.position != (0.0, 0.0):
             s = (c.scale or 1.0) * base
             out.append(f'{ind}<adjust-transform position="{pos}" anchor="0 0" scale="{_g(s)} {_g(s)}"/>')

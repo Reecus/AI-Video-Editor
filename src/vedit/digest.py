@@ -137,6 +137,8 @@ class Digest:
     left_out_s: float = 0.0  # short wordless pieces (breaths, noises) not in any segment
     timelapse: dict | None = None  # job.timelapse when work segments were made (default speed)
     outro: dict | None = None  # {"name", "path", "hash", "duration", "frames", "fps"}: played after the plan
+    # workout videos: jumps filmed before he first speaks, for a drop-in intro (vedit.dropin; jump dicts)
+    jumps: list[dict] | None = None
     version: int = DIGEST_VERSION
     hash: str = ""
 
@@ -154,6 +156,12 @@ class Digest:
 
     def asset(self, aid: str) -> DAsset | None:
         return next((a for a in self.assets if a.id == aid), None)
+
+    def jump(self, jid: str):
+        """The drop-in jump with this ID (vedit.dropin.Jump), or None."""
+        from vedit import dropin
+        hit = next((j for j in self.jumps or [] if j["id"] == jid), None)
+        return dropin.jump_from_dict(hit) if hit else None
 
     def tl_frames(self, seg: DSegment) -> int:
         """Timeline frames a segment takes (its clips at the timeline rate)."""
@@ -463,7 +471,7 @@ def build(name: str, job_file: str | None, job, fps: Fraction, size: tuple[int, 
           music: dict | None = None, language: str | None = None,
           rules: SegmentRules = SegmentRules(), sets: list[list] | None = None,
           workout: dict | None = None, timelapse: dict | None = None, activity: list | None = None,
-          outro: dict | None = None) -> Digest:
+          outro: dict | None = None, jumps: list[dict] | None = None) -> Digest:
     """Segment every source and assemble the digest (hash included).
 
     timelapse: job.timelapse (enabled) -> work segments; `activity`: per source, a function
@@ -512,6 +520,7 @@ def build(name: str, job_file: str | None, job, fps: Fraction, size: tuple[int, 
         style=job.style.model_dump(), silence=silence_params, sources=sources, segments=segs,
         assets=dassets, music=music, rescued_words=rescued, left_out_s=round(left_out, 2), workout=workout,
         timelapse=timelapse, outro=outro,
+        jumps=json.loads(json.dumps(jumps)) if jumps else None,  # as read back from the .json
     )
     d.hash = content_hash(d)
     return d
@@ -528,6 +537,9 @@ def content_hash(d: Digest) -> str:
     }
     if d.outro:  # only when there is one: older digests keep their hash
         core["outro"] = d.outro["hash"]
+    if d.jumps:  # the same: only when the footage has a drop-in jump
+        core["jumps"] = [[j["id"], j["source"], j["contact"], j["settle"],
+                          [[p["id"], p["frame"], p["frames"], p["mid"]] for p in j["plates"]]] for j in d.jumps]
     return hashlib.sha1(json.dumps(core, ensure_ascii=False).encode()).hexdigest()[:8]
 
 
@@ -709,6 +721,23 @@ def to_text(d: Digest) -> str:
         else:
             lines.append(f"{head}  [not transcribed]")
 
+    if d.jumps:
+        from vedit.dropin import GAIN_OK
+        lines += ["", "## Drop-in jumps (plan `drop_in`: he falls into the empty room, then this clip goes on)", "",
+                  "Each is a candidate for the intro: propose the likeliest in the plan; `vedit dropin <plan .json>` "
+                  "renders a short demo of each, the user picks one. Pn = empty-room shots for it, best light first.", ""]
+        for j in d.jumps:
+            src = d.sources[j["source"]]
+            rate = parse_fps(src.fps)
+            nxt = min((x for x in d.segments if x.source == j["source"] and x.kind == "speech"
+                       and x.clips and x.clips[0][0] >= j["settle"]), key=lambda x: x.clips[0][0], default=None)
+            plates = ", ".join(
+                f"{p['id']} @{_t(p['mid'], rate)} ({'shot' if max(abs(g - 1) for g in p['gain']) <= GAIN_OK else 'still'})"
+                for p in j["plates"][:3])
+            lines.append(f"{j['id']}  {j['source'] + 1}@{_t(j['contact'], rate):>6}"
+                         + (f" (then {nxt.id})" if nxt else "")
+                         + f"  feet {j['height'] * 100:.0f}% of the frame up, landing "
+                         f"{float(Fraction(j['settle'] - j['contact']) / rate):.2f}s; empty room {plates}")
     if d.assets or d.music:
         lines += ["", "## Assets", ""]
         for a in d.assets:

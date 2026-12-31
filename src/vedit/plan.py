@@ -35,6 +35,7 @@ BROLL_MIN = 0.5  # s, shortest b-roll placement
 BROLL_SNAP = 0.25  # s, a b-roll ending this close to its segment's end is snapped to it
 HOOK_MAX = 6.0  # s, a longer hook gets a warning (a teaser is a line or two)
 TEASER = "teaser"  # Placed.show of the hook's clips at the start (the segment may also play in its place)
+JOIN_MAX = 5.0  # s, the most source a segment's join_next plays between it and the next segment
 _ID = re.compile(r"^S\d{3,}$")
 _WANT = re.compile(r"^W\d+$")
 _RANGE = re.compile(r"^(S\d{3,})\s*-\s*(S\d{3,})$")
@@ -74,6 +75,10 @@ class PlanSegment(_Strict):
     # speech / nonspeech: "off" plays the segment picture only, like a set: no voice, no subtitles, no music
     # ducking (e.g. a spoken round count that only carries a b-roll of the round: user, Day 101)
     sound: Literal["off"] | None = None
+    # speech / nonspeech: play on into the next plan segment with no cut between them: the source between the
+    # two plays too (e.g. him walking up to the camera, which the silence cut removed: user, Day 102). The
+    # next plan segment must follow it in the same source, at most JOIN_MAX s later.
+    join_next: Literal[True] | None = None
 
 
 class PlanCut(_Strict):
@@ -127,6 +132,14 @@ class PlanTitle(_Strict):
     # the title starts until the title ends, e.g. "DÍA 97" then "otra vez..." a second later
     sub: str | None = Field(None, min_length=1, max_length=80)
     sub_offset: float = Field(0.0, ge=0)
+    # the title's centre, as a share of the frame height from the top (default 0.5: centred)
+    y: float | None = Field(None, ge=0.1, le=0.9)
+    # a later segment of the plan: the title lasts until that segment ends (in place of duration)
+    until: str | None = None
+    # he passes under the title and stands up in front of it: from the frame he is fully under it, a cut-out
+    # of him plays above the title (vedit.behind). Only when the user asks for it and filmed the gesture
+    # (user, Day 102); the build checks the pass under and leaves the title in front without it.
+    behind: Literal[True] | None = None
     reason: str = Field(min_length=3)
 
 
@@ -142,6 +155,15 @@ class PlanHook(_Strict):
     ids: list[str] = Field(min_length=1, max_length=3)
     reason: str = Field(min_length=3)
     zoom: Literal["punch", "push", "none"] = "punch"
+
+
+class PlanDropIn(_Strict):
+    """Workout intro (vedit.dropin): he falls from above the frame into the empty room and lands; the jump's clip
+    plays on from the landing until he is steady, then the plan's first segment. Played before everything."""
+    jump: str = Field(pattern=r"^J\d+$")  # a jump of the digest (`vedit dropin` renders a demo of each)
+    reason: str = Field(min_length=3)
+    seconds: float = Field(0.4, ge=0.25, le=0.5)  # the fall (gravity); the user: about 0.5 s at most
+    plate: str | None = Field(None, pattern=r"^P\d+$")  # an empty-room shot of that jump (default: its best)
 
 
 class LowConfidence(_Strict):
@@ -168,6 +190,8 @@ class Plan(_Strict):
     timer: PlanTimer | None = None
     # talking videos: a teaser from later in the video before the first segment (viewer retention)
     hook: PlanHook | None = None
+    # workout videos: the intro falls in from above (a jump of the digest), before the hook and the segments
+    drop_in: PlanDropIn | None = None
     low_confidence: list[LowConfidence] = Field(default_factory=list)
     notes: str = ""
     revised_from: str | None = None  # set by vedit when a revision is applied
@@ -219,6 +243,7 @@ class OpUpdate(_Op):
     scale: float | Literal["none"] | None = None  # sets / work: fixed scale; "none": back to the zoom
     position: tuple[float, float] | Literal["none"] | None = None  # with scale; "none": centred
     sound: Literal["off", "on"] | None = None  # speech / nonspeech: "off" mutes it, "on" brings its sound back
+    join_next: bool | None = None  # speech / nonspeech: true = no cut into the next segment, false = back to the cut
 
 
 class OpReplace(_Op):
@@ -272,9 +297,10 @@ class OpUnflag(_Op):
 
 class OpSet(_Op):
     op: Literal["set"]
-    field: Literal["title", "story", "notes", "music_changes", "timer", "hook"]
-    # music_changes: a list of segment IDs; timer: {start, end} or null; hook: {ids, reason, zoom?} or null
-    value: str | list[str] | PlanTimer | PlanHook | None
+    field: Literal["title", "story", "notes", "music_changes", "timer", "hook", "drop_in"]
+    # music_changes: a list of segment IDs; timer: {start, end} or null; hook: {ids, reason, zoom?} or null;
+    # drop_in: {jump, reason, seconds?, plate?} or null
+    value: str | list[str] | PlanTimer | PlanHook | PlanDropIn | None
 
     @model_validator(mode="after")
     def _kind(self):
@@ -284,6 +310,9 @@ class OpSet(_Op):
         elif self.field == "hook":
             if self.value is not None and not isinstance(self.value, PlanHook):
                 raise ValueError("set: hook takes {\"ids\": [IDs], \"reason\": ...} or null")
+        elif self.field == "drop_in":
+            if self.value is not None and not isinstance(self.value, PlanDropIn):
+                raise ValueError("set: drop_in takes {\"jump\": \"J1\", \"reason\": ...} or null")
         elif (self.field == "music_changes") != isinstance(self.value, list):
             raise ValueError("set: music_changes takes a list of segment IDs, the text fields a string")
         return self
@@ -298,6 +327,16 @@ class OpTitle(_Op):
     duration: float | Literal["none"] | None = None  # s; "none": back to the default (to the segment's / part's end)
     sub: str | None = Field(None, min_length=1, max_length=80)  # its smaller second line; "none" removes it
     sub_offset: float | None = Field(None, ge=0)
+    y: float | Literal["none"] | None = None  # its centre, share of the height from the top; "none": centred
+    until: str | None = None  # a later segment: the title lasts to its end; "none": back to duration / its segment
+    behind: bool | None = None  # true: he passes under it and stands in front (vedit.behind); false: off
+
+    @field_validator("y")
+    @classmethod
+    def _height(cls, v):
+        if isinstance(v, float) and not 0.1 <= v <= 0.9:
+            raise ValueError("y is a share of the frame height, 0.1-0.9 (or \"none\")")
+        return v
 
     @field_validator("duration")
     @classmethod
@@ -389,6 +428,9 @@ def apply_revision(plan: Plan, rev: Revision) -> tuple[Plan, list[str]]:
                 if op.sound is not None:
                     seg.sound = None if op.sound == "on" else "off"
                     changed.append(f"sound {op.sound}")
+                if op.join_next is not None:
+                    seg.join_next = True if op.join_next else None
+                    changed.append("joined to the next segment" if op.join_next else "cut before the next segment")
                 log.append(f"~ {op.id} updated: {', '.join(changed) or 'nothing'}")
             elif isinstance(op, OpReplace):
                 i = pos(op.id)
@@ -466,6 +508,15 @@ def apply_revision(plan: Plan, rev: Revision) -> tuple[Plan, list[str]]:
                 if op.sub_offset is not None:
                     t.sub_offset = op.sub_offset
                     changed.append(f"sub_offset {op.sub_offset:g} s")
+                if op.y is not None:
+                    t.y = None if op.y == "none" else float(op.y)
+                    changed.append("centred" if t.y is None else f"at {t.y:.0%} of the height")
+                if op.until is not None:
+                    t.until = None if op.until == "none" else op.until
+                    changed.append(f"until {op.until}")
+                if op.behind is not None:
+                    t.behind = True if op.behind else None
+                    changed.append("he passes under it and stands in front" if op.behind else "in front of him")
                 log.append(f"~ title over {op.over}: {', '.join(changed) or 'nothing'}")
         except PlanError as e:
             raise PlanError(f"revision op {n} ({op.op}): {e}") from e
@@ -550,6 +601,7 @@ class Check:
     cut_ids: list[str] = field(default_factory=list)
     hold_frames: int = 0  # plan.hold_end in frames (included in `frames`)
     outro_frames: int = 0  # the digest's outro clip (included in `frames`)
+    drop_in_frames: tuple[int, int, int] | None = None  # (lead, fall, landing) of the drop-in, before everything
 
     @property
     def ok(self) -> bool:
@@ -566,6 +618,8 @@ def check(plan: Plan, d: Digest) -> Check:
 
     used: list[str] = []
     rec = 0
+    if plan.drop_in:
+        rec = _check_drop_in(plan.drop_in, d, r)
     if plan.hook:
         for sid in plan.hook.ids:
             seg = d.segment(sid)
@@ -600,6 +654,8 @@ def check(plan: Plan, d: Digest) -> Check:
         if seg.kind in ("set", "work") and s.sound is not None:
             E(f"segments: {s.id} is {seg.kind}: it plays without sound already ('sound' is for speech "
               "and no-speech segments)")
+        if seg.kind in ("set", "work") and s.join_next:
+            E(f"segments: {s.id} is {seg.kind}: join_next is for speech and no-speech segments")
         if s.scale is not None and s.zoom is not None:
             E(f"segments: {s.id}: give zoom or scale, not both")
         if s.position is not None and s.scale is None:
@@ -632,7 +688,11 @@ def check(plan: Plan, d: Digest) -> Check:
                     E(f"segments: {s.id} is {seg.kind}, '{k}' is only for exercise sets")
             if s.scale is not None:
                 E(f"segments: {s.id} is {seg.kind}, 'scale' is for exercise sets and work segments (use zoom)")
-            clips = trimmed_clips(s, seg, d)
+            if s.join_next:
+                problem = _join_problem(plan, s, d)
+                if problem:
+                    E(f"segments: {s.id} join_next: {problem}")
+            clips = segment_clips(plan, s, d)
             if not clips:
                 E(f"segments: {s.id}: trim_start + trim_end leave nothing of it")
             rate = parse_fps(d.sources[seg.source].fps)
@@ -731,6 +791,16 @@ def check(plan: Plan, d: Digest) -> Check:
             norm = lambda x: "".join(ch for ch in x.lower() if ch.isalnum() or ch == "%")
             if seg is not None and norm(t.on_word) not in [norm(w) for w in (seg.text or "").split()]:
                 E(f"{where}: on_word {t.on_word!r} is not a word of {t.over}")
+        if t.until is not None:
+            order_ = [s.id for s in plan.segments]
+            if t.until not in placed:
+                E(f"{where}: until {t.until} is not in the plan's segments")
+            elif order_.index(t.until) <= order_.index(t.over):
+                E(f"{where}: until {t.until} must come after {t.over} in the plan")
+            if t.duration is not None:
+                E(f"{where}: give duration or until, not both")
+            if t.part is not None:
+                E(f"{where}: until is for titles over whole segments (not with part)")
         if t.offset >= room:
             E(f"{where}: offset {t.offset:g}s is past the segment ({seg_s:.1f}s)")
         if t.sub is None and t.sub_offset:
@@ -779,6 +849,36 @@ def check(plan: Plan, d: Digest) -> Check:
         if seg is not None and seg.retake_of and seg.retake_of in used:
             W(f"{s.id} looks like a retake of {seg.retake_of}, and both are used")
     return r
+
+
+def _check_drop_in(di: PlanDropIn, d: Digest, r: Check) -> int:
+    """Errors of the plan's drop-in; returns its timeline frames (0 when it cannot play)."""
+    from vedit import dropin
+    E = r.errors.append
+    j = d.jump(di.jump)
+    if j is None:
+        have = ", ".join(x["id"] for x in d.jumps or []) or "none (no jump found before he first speaks)"
+        E(f"drop_in: {di.jump} is not a jump of the digest (jumps: {have})")
+        return 0
+    if di.plate is not None and all(p.id != di.plate for p in j.plates):
+        E(f"drop_in: {di.jump} has no plate {di.plate} (it has {', '.join(p.id for p in j.plates)})")
+        return 0
+    src = d.sources[j.source]
+    rate = parse_fps(src.fps)
+    # the cutout, its shadow and the plate are the clip's own size, fitted like the clip: same shape only
+    from vedit.probe import probe as _probe
+    try:
+        m = _probe(Path(src.path))
+        w, h = m.width or d.size[0], m.height or d.size[1]
+    except Exception:  # the media is offline: checked again at build time
+        w, h = d.size
+    if abs(w / h - d.size[0] / d.size[1]) > 0.01:
+        E(f"drop_in: {src.name} is {w}x{h}, the timeline {d.size[0]}x{d.size[1]}: the drop-in needs footage "
+          "in the timeline's shape (no reframing)")
+        return 0
+    lead, fall, landing = dropin.frames_for(j, rate, d.frame_rate, di.seconds)
+    r.drop_in_frames = (lead, fall, landing)
+    return lead + fall + landing
 
 
 def _ranges(ids: list[str], d: Digest) -> str:
@@ -856,6 +956,52 @@ def trimmed_clips(s: PlanSegment, seg: DSegment, d: Digest) -> list[tuple[int, i
     return clips
 
 
+def _next_in_plan(plan: Plan, s: PlanSegment) -> PlanSegment | None:
+    ids = [x.id for x in plan.segments]
+    i = ids.index(s.id) if s.id in ids else -1
+    return plan.segments[i + 1] if 0 <= i < len(ids) - 1 else None
+
+
+def _join_problem(plan: Plan, s: PlanSegment, d: Digest) -> str | None:
+    """Why `s` cannot play on into the next plan segment (join_next), or None."""
+    seg = d.segment(s.id)
+    nxt = _next_in_plan(plan, s)
+    if nxt is None:
+        return "it is the last segment of the plan"
+    other = d.segment(nxt.id)
+    if other is None:
+        return None  # reported for that segment
+    if other.kind not in ("speech", "nonspeech"):
+        return f"the next segment {nxt.id} is {other.kind}: join_next is for speech and no-speech segments"
+    if other.source != seg.source:
+        return f"the next segment {nxt.id} is from another source"
+    if s.trim_end:
+        return "with trim_end: the join would play the trimmed end again (drop one of them)"
+    a, b = trimmed_clips(s, seg, d), trimmed_clips(nxt, other, d)
+    if not a or not b:
+        return None  # reported as an empty segment
+    gap = b[0][0] - a[-1][1]
+    rate = parse_fps(d.sources[seg.source].fps)
+    if gap < 0:
+        return f"the next segment {nxt.id} does not come after it in the source"
+    if gap > JOIN_MAX * rate:
+        return f"{float(gap / rate):.1f}s of source between it and {nxt.id} (at most {JOIN_MAX:g}s)"
+    return None
+
+
+def segment_clips(plan: Plan, s: PlanSegment, d: Digest) -> list[tuple[int, int]]:
+    """A speech / nonspeech segment's source clips as the plan plays them: trimmed (trim_start / trim_end) and,
+    with join_next, its last clip running on to where the next plan segment starts (the source between them
+    plays: no cut)."""
+    seg = d.segment(s.id)
+    clips = trimmed_clips(s, seg, d)
+    if s.join_next and clips and _join_problem(plan, s, d) is None:
+        nxt = _next_in_plan(plan, s)
+        b = trimmed_clips(nxt, d.segment(nxt.id), d)
+        clips[-1] = (clips[-1][0], max(clips[-1][1], b[0][0]))
+    return clips
+
+
 def _tl_len(n: int, rate: Fraction, fps: Fraction) -> int:
     return n if rate == fps else round(Fraction(n) * fps / rate)
 
@@ -879,21 +1025,50 @@ def seg_pieces(s: PlanSegment, seg: DSegment, d: Digest) -> list[tuple[int, int,
     return set_pieces(seg, s.show, s.speed, s.seconds, rate, d.frame_rate, d.workout)
 
 
+PUSH_RUN = 8.0  # s: a run of push segments grows by one push (push_to) every this long
+
+
+def _continue_push(run: list[Clip], push_to: float, fps: Fraction) -> None:
+    """Consecutive speech segments with zoom "push": one slow push-in across the cuts between them, so the framing
+    keeps creeping in instead of going back to 1.0 at each cut (user, Day 102 1:27: "un zoom continuo ligero").
+    A single segment keeps its own push (1.0 -> push_to)."""
+    if len(run) < 2:
+        return
+    total = sum(c.duration for c in run)
+    end = 1 + (push_to - 1) * max(1.0, float(total / fps) / PUSH_RUN)
+    at = 0
+    for c in run:
+        s0 = 1 + (end - 1) * at / max(1, total - 1)
+        s1 = 1 + (end - 1) * (at + c.duration - 1) / max(1, total - 1)
+        c.scale_keys = [(0, round(s0, 4)), (c.duration - 1, round(s1, 4))]
+        at += c.duration
+
+
 def build_timeline(plan: Plan, d: Digest, linked: list[MediaInfo], assets: dict[str, MediaInfo],
                    punch: float = 1.1, push_to: float = 1.06, voice_db: dict[int, float] | None = None,
-                   outro: MediaInfo | None = None, outro_db: float = 0.0) -> tuple[Timeline, list[Placed]]:
+                   outro: MediaInfo | None = None, outro_db: float = 0.0,
+                   drop_in=None) -> tuple[Timeline, list[Placed]]:
     """V1 from the plan's segments (source-adjacent pieces are joined), b-roll on V2+.
 
     `linked`: the media each digest source plays from (originals or edit copies),
     by source index. `assets`: asset ID -> MediaInfo. `voice_db`: gain (dB) on the sound of the
     speech / nonspeech clips of each source index. `outro`: the digest's outro clip (whole, its own
-    sound at `outro_db`), after the last segment.
+    sound at `outro_db`), after the last segment. `drop_in`: the plan's drop-in, made ready by the caller
+    (vedit.dropin.DropIn: its cutout, shadow and plate files), played first.
     """
     fps = d.frame_rate
     tl = Timeline(d.name, fps, d.size[0], d.size[1])
     placed: list[Placed] = []
     rec = 0
+    if plan.drop_in:
+        if drop_in is None:
+            raise ValueError("the plan has a drop_in: build it with its files (vedit.dropin.DropIn)")
+        from vedit import dropin
+        rec = dropin.place(tl, drop_in)
+        if voice_db and voice_db.get(drop_in.jump.source) and drop_in.media.audio:
+            next(c for c in tl.clips if c.name == dropin.LANDING).volume_db = voice_db[drop_in.jump.source]
     prev: tuple[Clip, str | None] | None = None  # last V1 clip and the zoom of its segment
+    push_runs: list[list[Clip]] = []  # V1 clips of consecutive speech segments with zoom "push", one run each
     for sid in (plan.hook.ids if plan.hook else []):  # the teaser: whole speech segments, before the rest
         seg = d.segment(sid)
         media = linked[seg.source]
@@ -962,7 +1137,7 @@ def build_timeline(plan: Plan, d: Digest, linked: list[MediaInfo], assets: dict[
             prev = None
             placed.append(Placed(s.id, s.role, start, rec, s.zoom, s.reason, s.show or "fast"))
             continue
-        clips = trimmed_clips(s, seg, d)
+        clips = segment_clips(plan, s, d)
         muted = s.sound == "off"
         for k, (a, b) in enumerate(clips, 1):
             n = _tl_len(b - a, rate, fps)
@@ -985,12 +1160,19 @@ def build_timeline(plan: Plan, d: Digest, linked: list[MediaInfo], assets: dict[
                     c.scale = punch
                 elif s.zoom == "push" and n > 1:
                     c.scale_keys = [(0, 1.0), (n - 1, push_to)]
+                    if last is not None and last_zoom == "push" and push_runs and push_runs[-1][-1] is last:
+                        push_runs[-1].append(c)
+                    else:
+                        push_runs.append([c])
                 elif s.zoom == "none":
                     c.scale = 1.0  # blocks the zoom rules on this clip
                 tl.clips.append(c)
                 prev = (c, s.zoom)
             rec += n
         placed.append(Placed(s.id, s.role, start, rec, s.zoom, s.reason))
+
+    for run in push_runs:
+        _continue_push(run, push_to, fps)
 
     if outro is not None:
         n = _tl_len(outro.frames, outro.frame_rate or fps, fps)

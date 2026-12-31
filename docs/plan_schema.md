@@ -55,7 +55,7 @@ them into frames (`vedit build`). Validation: `python -m vedit plan <file>`.
 | `segments[].id` | yes | segment ID |
 | `segments[].role` | no | hook, context, point, story, payoff, cta, outro... |
 | `segments[].reason` | yes | why it is in, at this place |
-| `segments[].zoom` | no | `punch` (fixed punch-in), `push` (slow push-in), `none` (no zoom). Omit it to let the zoom rules decide (usually best) |
+| `segments[].zoom` | no | `punch` (fixed punch-in), `push` (slow push-in), `none` (no zoom). Omit it to let the zoom rules decide (usually best). Consecutive speech segments with `push`: one continuous push-in across their cuts (it does not go back to 1.0 at each cut), one push every 8 s of the run, e.g. a light creep over a 15 s talk to camera (user, Day 102) |
 | `segments[].show` | sets only | how an exercise set (`[set: ...]` in the digest) plays: `demo` (the first rep at normal speed, then the rest sped up: a new exercise), `fast` (all sped up, the default), `glimpse` (a short sped-up look from the middle: a repeated exercise). The digest shows each one's length |
 | `segments[].speed` | sets, work | sets: speed of the sped-up part, 1.5-16 (default: the job's `workout.speed`, 4; glimpse 8). Work: the segment's speed, 1-100 (default: the job's `timelapse.speed`, 8) |
 | `segments[].seconds` | sets, work | sets: timeline seconds for the sped-up part (demo/fast: the speed goes up to fit, up to 16x, then the end of the set is left out) or the glimpse length (default 1.5). Work: the segment's length on the timeline (the speed follows, up to 100x, then its end is left out); not with `speed` |
@@ -63,6 +63,7 @@ them into frames (`vedit build`). Validation: `python -m vedit plan <file>`.
 | `segments[].scale` | sets, work | a fixed scale about the frame centre on the whole segment (1-2), in place of `zoom` (not with it), e.g. `1.5` on every other round: a close shot between wide ones, so a run of repeated rounds does not look all the same (Day 100). The review table shows it in the zoom column (`x1.5`) |
 | `segments[].position` | with `scale` | `[x, y]` offset after the scale, in % of the frame's width / height (+x right, +y up), at most `(scale - 1) x 50` each way (the frame edge stays covered), e.g. `[0, -12]` with `1.5`: the picture moves down so the head stays in the close shot when he stands up |
 | `segments[].sound` | speech, no speech | `"off"`: the segment plays picture only, like a set: no voice, no subtitles, no music ducking (the music carries it), e.g. a spoken round count that only carries a b-roll of the round (Day 101: its own sound was odd) |
+| `segments[].join_next` | speech, no speech | `true`: no cut into the next plan segment: the source between the two plays too (at most 5 s; the next segment must follow it in the same source), e.g. him walking up to the camera between two lines, which the silence cut removed (Day 102). Not with `trim_end` |
 | `cut[].ids` | yes | IDs or ranges left out |
 | `cut[].reason` | yes | why |
 | `broll[].asset` | yes | `Bnn` (video) or `Inn` (image) |
@@ -83,6 +84,9 @@ them into frames (`vedit build`). Validation: `python -m vedit plan <file>`.
 | `titles[].duration` | no | seconds (default: to the end of the segment; for the last segment, through `hold_end`) |
 | `titles[].sub` | no | a smaller second line under the title (45% of its size), the title itself does not move, e.g. `"otra vez..."` under `"DÍA 97"`. Its own Basic Title on the next track, moved down with `adjust-transform` (Resolve import of a title's position not checked yet) |
 | `titles[].sub_offset` | no | seconds after the title starts when `sub` appears (default 0); it ends with the title |
+| `titles[].y` | no | the title's centre as a share of the frame height from the top, 0.1-0.9 (default 0.5, centred), e.g. `0.4` |
+| `titles[].until` | no | a later segment of the plan: the title lasts until it ends (in place of `duration`; not with `part`) |
+| `titles[].behind` | no | `true`: he passes under the title and stands up in front of it. From the frame he is fully under its letters, a cut-out of him plays above it until it ends (vedit.behind: BiRefNet on the original + a clean plate of the room; minutes on the CPU the first time, cached). **Only when the user asks for it** (he films the gesture on purpose: Day 102). The build looks for the pass under and leaves the title in front when there is none. Usually with `y` (the title high enough that he really gets under it) and `until` (it stays behind him while he talks) |
 | `titles[].reason` | yes | why |
 | `hold_end` | no | seconds after the last segment (e.g. under an end title; default 0, max 10). Counts toward the target. The music plays on and fades out |
 | `hold` | no | what the hold shows: `black` (default, the user's choice) or `freeze` (a still of the last frame on V1) |
@@ -93,6 +97,7 @@ Titles look like the user's dia93 edit: Montserrat SemiBold, white, centred, siz
 frame width (portrait) or 40% (landscape). Free Resolve keeps the text and font but not the shadow, and
 its size unit differs: the user adjusts titles from a template in Resolve (paste attributes).
 | `hook` | no | talking videos: `{"ids": ["S041"], "reason": "...", "zoom": "punch"}`: a teaser before the first segment. 1-3 **speech** segments from later in the video, played whole (so it starts and ends on a pause), with a punch-in by default (`zoom`: `punch` / `push` / `none`). Each is also in `segments` (it plays again in its place) or in `cut` (it plays only as the teaser). Under 6 s is best (a warning above). B-roll and titles over that segment go to its own place, not the teaser |
+| `drop_in` | no | workout videos: `{"jump": "J1", "reason": "...", "seconds": 0.4, "plate": "P1"}`: the intro hook. He falls from above the frame into the empty room and lands, then the plan's first segment ("Hoy es el día N..."). `jump`: one of the digest's **Drop-in jumps** (a jump he filmed before he first speaks); the plan proposes the likeliest and the user picks from the demos `vedit dropin <plan .json>` renders, one per jump (the plan's own with its plate and fall). `seconds`: the fall, 0.25-0.5 (default 0.4, gravity). `plate`: the empty-room shot behind the fall (default the jump's P1, best light). Played first, before a `hook`; 0.2 s of empty room + the fall + the landing until he is steady (the digest's landing length). The footage must have the timeline's shape |
 | `low_confidence[]` | no | `{"id", "note"}`: choices the user should check |
 | `notes` | no | anything else for the user |
 
@@ -143,11 +148,11 @@ result and writes the next plan version (`--dry-run` to preview).
 | `insert` | `id`, `after` (ID or null = first), `reason`, `role`?, `zoom`? | add a segment (taken out of `cut`) |
 | `move` | `id`, `after` (ID or null = first) | re-order |
 | `replace` | `id`, `by`, `reason` | swap in another segment at the same place (a better take) |
-| `update` | `id`, `role`?, `reason`?, `zoom`? (`rules` = let the rules decide), `show`?, `speed`? (`default`), `seconds`? (`none`), `trim_start`? / `trim_end`? (`none`), `scale`? / `position`? (`none`), `sound`? (`off` / `on`) | change a used segment (set or work: speed / seconds / scale; speech: trims, sound) |
+| `update` | `id`, `role`?, `reason`?, `zoom`? (`rules` = let the rules decide), `show`?, `speed`? (`default`), `seconds`? (`none`), `trim_start`? / `trim_end`? (`none`), `scale`? / `position`? (`none`), `sound`? (`off` / `on`), `join_next`? (`true` / `false`) | change a used segment (set or work: speed / seconds / scale; speech: trims, sound, join) |
 | `broll_add` | same fields as a `broll` entry | add b-roll |
 | `broll_remove` | `asset`, `over` | remove b-roll |
 | `flag` / `unflag` | `id`, `note` / `id` | low-confidence marks |
-| `set` | `field` (`title`, `story`, `notes`, `music_changes`, `timer`, `hook`), `value` | change a text field, the music changes (a list of IDs), the timer (`{start, end}` or null) or the hook (`{ids, reason, zoom?}` or null) |
-| `title` | `over`, `text`?, `to`? (move it over another segment), `part`? (`none` = the whole segment), `duration`? (s; `none` = to the segment's / part's end), `sub`? (`none` removes it), `sub_offset`? | change the title over that segment |
+| `set` | `field` (`title`, `story`, `notes`, `music_changes`, `timer`, `hook`, `drop_in`), `value` | change a text field, the music changes (a list of IDs), the timer (`{start, end}` or null), the hook (`{ids, reason, zoom?}` or null) or the drop-in (`{jump, reason, seconds?, plate?}` or null) |
+| `title` | `over`, `text`?, `to`? (move it over another segment), `part`? (`none` = the whole segment), `duration`? (s; `none` = to the segment's / part's end), `sub`? (`none` removes it), `sub_offset`?, `y`? (`none` = centred), `until`? (`none`), `behind`? (`true` / `false`) | change the title over that segment |
 
 Operations apply in order; `after` refers to the plan as it is at that point.

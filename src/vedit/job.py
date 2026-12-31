@@ -168,6 +168,9 @@ class WorkoutSettings(BaseModel):
     # centre of the white line, fractions of the width / height (default top centre, as in Dia92); Day 100:
     # [0.17, 0.14], top left, over the wall (he stood close to the camera: top centre covered his head)
     timer_position: tuple[float, float] = (0.5, 0.15)
+    # drop-in intro (vedit.dropin): look for a jump filmed before he first speaks in each clip, and the empty
+    # room to drop him into (a person model checks a few frames: about a minute per clip with a jump)
+    drop_in: bool = True
 
 
 class TimelapseSettings(BaseModel):

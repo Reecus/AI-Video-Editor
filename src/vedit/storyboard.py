@@ -73,8 +73,16 @@ def tiles(plan, digest) -> list[dict]:
     for t in plan.titles:
         titles.setdefault(t.over, f"{t.text} {t.sub}" if t.sub else t.text)
     out = []
+    jump = digest.jump(plan.drop_in.jump) if getattr(plan, "drop_in", None) else None
+    if jump:  # the drop-in plays first: the frame he lands on, with what falls into the empty room
+        src = digest.sources[jump.source]
+        plate = jump.plate(plan.drop_in.plate)
+        out.append({"n": 1, "id": jump.id, "role": "entrada", "title": None,
+                    "text": f"cae desde arriba ({plan.drop_in.seconds:g} s) al cuarto vacío {plate.id}",
+                    "path": _frame_source(src.path), "seconds": float(Fraction(jump.contact) / Fraction(src.fps)),
+                    "over": "", "show": None})
     hook = [SimpleNamespace(id=sid, role="gancho", show=None) for sid in (plan.hook.ids if plan.hook else [])]
-    for i, ps in enumerate(hook + list(plan.segments), 1):
+    for i, ps in enumerate(hook + list(plan.segments), len(out) + 1):
         s = segs[ps.id]
         src = digest.sources[s.source]
         rate = Fraction(src.fps)

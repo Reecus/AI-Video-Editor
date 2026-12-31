@@ -32,6 +32,7 @@ music:
 workout:
   sets: true
   # timer: true   # drawn timer layer (white total, red rest); off by default, docs/workout_template.md
+  # drop_in: false  # no drop-in entrance even when a jump was filmed before the intro (on by default)
 
 # Whisper mistakes, fixed here (never in the cache): replace / at + text / drop
 # transcript_fixes:

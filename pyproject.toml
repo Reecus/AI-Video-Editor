@@ -16,6 +16,9 @@ transcribe = ["faster-whisper>=1.2", "numpy"]
 # milestone 5: beat detection. librosa/numba have Python 3.14 wheels (numba >= 0.68).
 music = ["librosa>=0.11", "numpy"]
 reframe = ["opencv-python-headless>=4.8,<5", "numpy"]  # 5.x dropped the Haar cascades
+# workout drop-in intro (vedit.dropin) and titles behind him (vedit.behind): person segmentation; the models
+# download once to cache/models/; scipy fills small holes in the cut-out
+dropin = ["onnxruntime>=1.20", "numpy", "scipy"]
 # CUDA 12 runtime for CTranslate2 on NVIDIA GPUs (Windows/Linux); not needed for CPU.
 gpu = ["nvidia-cublas-cu12", "nvidia-cudnn-cu12>=9,<10"]
 

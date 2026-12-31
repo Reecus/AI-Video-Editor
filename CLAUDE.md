@@ -49,9 +49,16 @@ decisions [docs/talking_vlog_roadmap.md](docs/talking_vlog_roadmap.md).
   Timer layer (vedit.timer, plan `timer`: white total / red rest, real time, faster in sped-up clips; a render) is off by default (`workout.timer: true`): the user films a real watch;
   `workout.timer_rest: false` = the total only, `workout.timer_position` moves it (Day 100). Plan `scale` (+ `position`)
   on a set: a fixed close framing (vary repeated rounds).
+  Drop-in intro (vedit.dropin, plan `drop_in`, job `workout.drop_in`, `.[dropin]`): a jump filmed before the intro becomes
+  him falling from above into the empty room (cutout PNG with Position keyframes on V3, shadow fading in on V2, empty room
+  on V1); the digest lists the jumps, `vedit dropin` renders a demo of each for the user to pick (workout_template.md);
+  skill `daily-workout` proposes it at planning whenever a jump is found.
   Subtitles never show under a plan title. The day number he says under the `DÍA N` title always gets an
   emphasis push-in (forced by the build). Plan `"sound": "off"` plays a speech segment picture only (a carrier
-  under the b-roll of a set the detector missed). Music: `python scripts/music_library.py` lists usable tracks;
+  under the b-roll of a set the detector missed). Plan title `behind` (only when the user asks: Day 102): he ducks
+  under the title and a cut-out of him plays above it from then on (vedit.behind, a render: BiRefNet on the CPU +
+  a clean plate of the room); with `y`, `until` and segment `join_next` (no cut: the walk-up plays).
+  Music: `python scripts/music_library.py` lists usable tracks;
   a copyright note in a track's credits/creditos.txt makes the build refuse it.
 - Build / timelapse videos (`timelapse.enabled`): wordless footage becomes digest `work` segments (kept whole,
   ≤ `chunk` s, with a motion/change summary from keyframes, vedit.motion, cached); plans give each a `speed` (1-100)
@@ -77,7 +84,7 @@ decisions [docs/talking_vlog_roadmap.md](docs/talking_vlog_roadmap.md).
 8. Ask before heavy renders, destructive actions or project changes.
 
 ## Commands
-- `python -m pip install -e .[transcribe,gpu,music,reframe]`: install the `vedit` package (once)
+- `python -m pip install -e .[transcribe,gpu,music,reframe,dropin]`: install the `vedit` package (once)
 - `python -m vedit probe <paths...|job.yaml>`: media properties (read-only)
 - `python -m vedit copies <job.yaml|paths...> [--profile proxy|edit] [--dry-run]`:
   DNxHR copies -> `cache/edit_copies/<profile>/<stem>.mov`. Heavy render: dry-run first,
@@ -127,6 +134,8 @@ decisions [docs/talking_vlog_roadmap.md](docs/talking_vlog_roadmap.md).
   Pixabay stock (key PIXABAY_API_KEY in the git-ignored `.env`) -> `cache/stock/<name>/` + credits.txt. Download only what the user picked.
 - `python -m vedit thumbnail <plan.json>` -> `<name>_miniaturas_vNNN.png` (6 scored candidate frames);
   `--pick C<n> --text "..." [--kind youtube|cover|both]` -> `output/<name>/<name>_miniatura_vNNN.png` (1280x720 / 1080x1920 cover).
+- `python -m vedit dropin <digest.json|plan.json> [--jump J2] [--plate P2] [--seconds 0.4] [--then S006] [--yes] [--dry-run]`:
+  a short low-res demo of each drop-in jump (`output/<name>/<name>_entrada_J<n>_vNNN.mp4`; light render: ask, then `--yes`).
 - `python -m vedit storyboard <plan.json>`: one frame per planned segment with its title -> `<plan>_storyboard.png`
   (review before building; reads DJI .LRF twins when present).
 - `python -m vedit deliver <timeline.json> --to <footage folder> [--tagline ...] [--name ...] [--yes] [--dry-run]`:

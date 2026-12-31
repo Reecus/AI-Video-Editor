@@ -11,7 +11,7 @@ skill `daily-workout` (`.claude/skills/daily-workout/SKILL.md`). Plans follow
 
 | # | Part | Length | How |
 |---|---|---|---|
-| 1 | Teaser (optional) | ~1 s | a jump or a rep before the intro; only when the footage has a good one |
+| 1 | Drop-in (optional) | ~1 s | he falls from above into the empty room and lands (plan `drop_in`, section below), when he filmed a jump before the intro; else a teaser rep, only when the footage has a good one |
 | 2 | Intro | 3-8 s | "Hoy es el día N, viendo si puedo ponerme mamado haciendo 20 minutos de ejercicio al día" (+ what today is: "hoy toca pierna"). Title `DÍA N` over its first 2-3 s; the number he says gets an emphasis push-in (always: the build forces it under the `DÍA N` title, user Day 101) |
 | 3 | Day-1 comparison | 2-4 s | "este soy yo en el día 1 y así me veo ahora": a Day-1 b-roll clip over his line (table below). Here or after the after-poses |
 | 4 | Before poses | 4-10 s | front, double biceps, side, back (~1 s each), as filmed |
@@ -118,6 +118,56 @@ accumulated rest, at 20%. The user's rules (2026-12-12):
 Exercise time comes from the digest's sets (vedit.motion), cut ones included. The build renders it as a
 transparent ProRes 4444 layer on the top track (`<edit>_timer.mov`, a render: asks, or `--yes`); the
 preview draws it even when the layer is not rendered (vedit.timer).
+
+## Drop-in intro (plan `drop_in`, vedit.dropin)
+
+His hand-made hook (Days 20, 30, 60, 90): the video opens on the empty room, he drops in from above the
+frame, lands, and the clip cuts to "Hoy es el día N...". He films it as a small jump before the intro,
+then a few seconds of the empty room (after the jump is best: the DJI's light is closest to the landing).
+
+| Part | His edits (published renders) | vedit |
+|---|---|---|
+| Empty room | 0.17-0.33 s | 0.2 s (`LEAD`) |
+| Fall | 0.17-0.27 s, linear | 0.4 s with gravity (plan `seconds`, 0.25-0.5), one Position keyframe per frame; at the end as fast as his own falls |
+| Landing | 0.33-0.53 s | until he is steady (the top of his body still 3 frames), 0.2-2 s |
+| Total | 0.63-1.0 s | ~1 s |
+
+How it is made (no work in Resolve):
+- `vedit digest` (job `workout.drop_in: true`, the default with `workout.sets`) looks for jumps in each
+  clip before its first words: the 10 fps motion frames find the jump, the person model (u2net, Apache-2.0)
+  the jump, his head the frame his feet are back on the floor (one free-fall parabola from take-off,
+  then his legs braking it: the feet of the mask alone land up to 4 frames early on a low jump), and the still, empty
+  stretches of the room (nothing moving, no arm at the edge) ranked by how close their light is.
+- Planning (skill `daily-workout`): whenever the digest lists a jump, the plan proposes the drop-in and
+  `vedit dropin <plan .json> --yes` renders a short demo of every jump, cutting to the plan's first line
+  (`--plate P2` tries another empty-room shot); the best one goes in the plan, the user picks from the
+  demos (or no entrance). The storyboard opens on the landing frame.
+- The build: V1 the empty room (the shot when its light is within 1.5% and nothing moves in it, else a
+  still of it with the light matched zone by zone), V3 the cutout PNG of the contact frame (BiRefNet MIT
+  matte, gated by the person model so equipment behind him stays out) falling with Position keyframes, V2
+  his shadow (ProRes 4444) fading in over the last 60% of the fall (carried on behind his body), then V1
+  the clip from the contact frame. Beat sync never moves the cut where he lands.
+- Models: downloaded once to `cache/models/` (`pip install -e .[dropin]`: onnxruntime).
+- Day 20's falling debris and outfit change stay a Resolve effect.
+
+## Title behind him (plan `titles[].behind`, vedit.behind; only when he asks)
+
+Day 102 (2026-12-30): he walks up to the camera, ducks as if passing under `DÍA 102` and stands up in front of
+it. **Never proposed by the planner: only when the user asks for it** (he films the gesture on purpose). Plan:
+- the intro's two lines as one take: `join_next` on the first (the walk-up between them, which the silence cut
+  removed, plays);
+- the title `y` high enough that he really gets under it: on Day 102 the top of his back got down to 49% of the
+  height, `DÍA 102` at the centre (its letters 45-55%) would have touched him, at `0.4` (35-45%) he passed under
+  it with ~4% to spare;
+- `until` the line he says in front of it (Day 102: behind him for all of "Viendo si puedo ponerme mamado...";
+  no subtitles under it, as under every title).
+The build finds the frame he is fully under the letters (the person model on the .LRF), and from there cuts him
+out of the original (BiRefNet on a square crop around the title band, the bars behind him left out by a clean
+plate of the room, compared with a 1-pixel shift tolerance since the rack moves when he brushes it; small holes
+in his face filled) above the title until it ends. No pass under: the title stays in front (a warning). First
+build: ~7 s a frame on the CPU (Day 102: 135 frames, 17 min), then cached. Check the preview frames as he comes
+up, every frame of the first 0.5 s (Day 102: the handle came over the 'D' in 2 frames only): the letters next to
+his head and hair, the bars.
 
 ## Not built by vedit (yet)
 

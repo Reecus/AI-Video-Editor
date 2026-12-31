@@ -152,8 +152,11 @@ def has_sound(c: Clip) -> bool:
 
 
 def placed(c: Clip, offset: int, tl: Timeline, size: tuple[int, int], label_in: str, label_out: str,
-           blur: float = 0.0, q: Quality = PREVIEW) -> tuple[str, str, str]:
-    """Filters that size a clip like Resolve (fit x frame_scale x zoom) -> (chain, x expr, y expr)."""
+           blur: float = 0.0, q: Quality = PREVIEW, t0: int | None = None) -> tuple[str, str, str]:
+    """Filters that size a clip like Resolve (fit x frame_scale x zoom) -> (chain, x expr, y expr).
+
+    `t0`: the timeline frame where the overlay's t is 0 (keyframed position): the piece start by default
+    (pass 1); 0 in pass 2, whose layers run on timeline time."""
     W, H = size
     k = W / tl.width
     mw, mh = c.media.width or tl.width, c.media.height or tl.height
@@ -192,9 +195,17 @@ def placed(c: Clip, offset: int, tl: Timeline, size: tuple[int, int], label_in: 
         scale = f"scale=w={sw}:h={sh}:eval=frame{q.scale_flags}"
     else:
         scale = f"scale={max(2, round(mw * base * s / 2) * 2)}:{max(2, round(mh * base * s / 2) * 2)}{q.scale_flags}"
-    chain = f"[{label_in}]{scale}" + (f",gblur=sigma={_num(blur)}" if blur else "") + f"[{label_out}]"
+    # pictures (RGB) to YUV with the video's matrix: the default (BT.601) shifts their colours against the
+    # footage, which shows where a still meets its own clip (the drop-in's plate and cutout at the landing)
+    conv = "scale=out_color_matrix=bt709:out_range=tv,format=yuva444p," if c.media.kind == "image" else ""
+    chain = f"[{label_in}]{conv}{scale}" + (f",gblur=sigma={_num(blur)}" if blur else "") + f"[{label_out}]"
     x = f"(W-w)/2{px * k:+.2f}"
     y = f"(H-h)/2{-py * k:+.2f}"
+    if c.position_keys:  # keyframed offset (the drop-in's falling cutout), timeline px, +y up
+        start = c.rec_in + offset if t0 is None else t0
+        xs = ramp_expr([((c.rec_in + f - start) / float(tl.fps), xy[0] * k) for f, xy in c.position_keys])
+        ys = ramp_expr([((c.rec_in + f - start) / float(tl.fps), xy[1] * k) for f, xy in c.position_keys])
+        x, y = f"(W-w)/2+({xs})", f"(H-h)/2-({ys})"
     return chain, x, y
 
 
@@ -209,6 +220,9 @@ def _input(c: Clip, offset: int, dur: int, fps: Fraction, q: Quality = PREVIEW) 
 
 
 # ---------------------------------------------------------------- pass 1: V1 + V0
+
+
+TAGS = "setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709"
 
 
 def piece_job(p: Piece, tl: Timeline, size: tuple[int, int], out: Path, q: Quality = PREVIEW) -> list[str]:
@@ -254,7 +268,9 @@ def piece_job(p: Piece, tl: Timeline, size: tuple[int, int], out: Path, q: Quali
         g.append(chain)
         g.append(f"[{last}][l{j}]overlay=x='{x}':y='{y}':eof_action=repeat[o{j}]")
         last = f"o{j}"
-    g.append(f"[{last}]format=yuv420p[v]")
+    # the same colour tags on every piece: a piece made from a picture came out untagged, and the change
+    # mid-stream made pass 2 rebuild its filters and drop the frames after it (setpts=N restarted)
+    g.append(f"[{last}]format=yuv420p,{TAGS}[v]")
 
     if p.fg is not None and has_sound(p.fg):
         i = source(p.fg)
@@ -327,18 +343,28 @@ def final_job(tl: Timeline, size: tuple[int, int], joined: str, srt: str | None,
 
     uppers = [t for t in tl.tracks if t[0] == "V" and int(t[1:]) >= 2]
     audio_in = []
+
+    def overlay(c: Clip) -> None:
+        nonlocal last, n
+        args.extend(_input(c, 0, c.duration, fps, q))
+        chain, x, y = placed(c, 0, tl, size, f"p{n}", f"q{n}", q=q, t0=0)
+        g.append(f"[{n}:v]fps={r},settb=expr={tb},setpts=N+{c.rec_in}[p{n}]")
+        g.append(chain)
+        g.append(f"[{last}][q{n}]overlay=x='{x}':y='{y}':enable='{window(c.rec_in, c.rec_out)}'"
+                 f":eof_action=pass[u{n}]")
+        last = f"u{n}"
+        if has_sound(c):
+            audio_in.append((n, c))
+        n += 1
+
+    from vedit.behind import PREFIX as FRONT
+    fronts = []  # cut-outs of him in front of a title (vedit.behind): drawn after the titles
     for t in uppers:
         for c in tl.track(t):
-            args += _input(c, 0, c.duration, fps, q)
-            chain, x, y = placed(c, 0, tl, size, f"p{n}", f"q{n}", q=q)
-            g.append(f"[{n}:v]fps={r},settb=expr={tb},setpts=N+{c.rec_in}[p{n}]")
-            g.append(chain)
-            g.append(f"[{last}][q{n}]overlay=x='{x}':y='{y}':enable='{window(c.rec_in, c.rec_out)}'"
-                     f":eof_action=pass[u{n}]")
-            last = f"u{n}"
-            if has_sound(c):
-                audio_in.append((n, c))
-            n += 1
+            if c.name.startswith(FRONT + " "):
+                fronts.append(c)
+            else:
+                overlay(c)
     for t in (t for t in tl.tracks if t[0] == "A"):
         for c in tl.track(t):
             if c.media.audio:
@@ -352,6 +378,8 @@ def final_job(tl: Timeline, size: tuple[int, int], joined: str, srt: str | None,
         g.append(f"[{last}]drawtext=textfile={txt}:fontfile={font}:fontsize={_num(t.size * k)}:fontcolor=white:"
                  f"{shadow}text_align=C:x=(w-text_w)/2:y=(h-text_h)/2{f'+{_num(t.y)}*h' if t.y else ''}:enable='{window(t.rec_in, t.rec_out)}'[t{i}]")
         last = f"t{i}"
+    for c in fronts:
+        overlay(c)
     if caption_layer:  # the subtitles drawn in the job's look, at preview size (same code as the real layer)
         args += ["-i", caption_layer]
         g.append(f"[{last}][{n}:v]overlay=0:0:eof_action=pass[cl]")

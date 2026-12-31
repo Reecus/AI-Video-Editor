@@ -24,6 +24,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import shutil
 import sys
 import time
 from dataclasses import asdict, dataclass, replace
@@ -575,6 +577,9 @@ def _write_timeline(cut: Cut, args: argparse.Namespace, words: list | None, drop
     if args.dry_run:
         for c in srt_cues[:6]:
             print(f"  {fmt_hms(c.start / float(fps))}  {c.text.replace(chr(10), ' / ')}")
+        for t in (t for t in tl.titles if t.behind):
+            print(f"title behind him: \"{t.name or t.text}\": the pass under it and his cut-out are made by the "
+                  "build (minutes on the CPU the first time)")
         print("dry run: nothing written")
         return 0
 
@@ -601,7 +606,9 @@ def _write_timeline(cut: Cut, args: argparse.Namespace, words: list | None, drop
         else:
             print("  caption layer NOT rendered (confirm interactively, or pass --yes); writing SRT + cut only")
 
+    behind_report = _behind_layers(cut, args, base) if any(t.behind for t in tl.titles) else None
     timer_report = _timer_layer(cut, args, timer, base) if timer else None
+    drop_report = _dropin_files(tl, base)
 
     text = fcpxml.export(tl)
     report = _report_head(cut)
@@ -610,6 +617,8 @@ def _write_timeline(cut: Cut, args: argparse.Namespace, words: list | None, drop
                           "style": asdict(renderer.style) if renderer else (asdict(look) if look else None),
                           "overlay": overlay.path if overlay else None, "srt_max_chars": srt_chars}
     report["timer"] = timer_report
+    report["drop_in"] = drop_report
+    report["behind"] = behind_report
     report["srt_drop_at"] = {"frame": srt_cues[0].start, "timecode": frames_to_tc(srt_cues[0].start, fps, 1)} if srt_cues else None
     report["cues"] = [{"start": c.start, "end": c.end, "text": c.text} for c in srt_cues]
     report["low_confidence"] = [{"frame": w.start, "text": w.text, "prob": w.prob} for w in low]
@@ -637,6 +646,100 @@ def _write_timeline(cut: Cut, args: argparse.Namespace, words: list | None, drop
     if getattr(args, "preview", False):
         return _preview(js, args.yes)
     return 0
+
+
+def _behind_layers(cut: Cut, args: argparse.Namespace, base: Path) -> list[dict]:
+    """Titles he passes under (plan titles[].behind, vedit.behind): find the pass under each, render the twins
+    of the V1 clips under it from there (his cut-out; minutes on the CPU the first time: asks, or --yes), put
+    them on the track above the titles. No pass under: the title stays in front. Returns the report part."""
+    from vedit import behind as bh
+
+    tl, fps = cut.tl, cut.fps
+    use_cache = not getattr(args, "no_cache", False)
+    original = {k.path: m for m, k in zip(cut.infos, cut.linked)} | {m.path: m for m in cut.infos}
+    plates: dict[str, bh.Plate] = {}
+    out = []
+    for t in [t for t in tl.titles if t.behind]:
+        name = t.name or t.text
+        print(f"\ntitle behind him: \"{name}\" ({fmt_hms(t.rec_in / float(fps))}-{fmt_hms(t.rec_out / float(fps))}), "
+              "looking for the pass under it ...")
+        ps = bh.find_pass(tl, t)
+        rep = {"title": name, "switch": ps.switch, "letters_bottom": round(ps.box[3] / tl.height, 4),
+               "lowest_top": round(ps.lowest / tl.height, 4) if ps.lowest is not None else None, "twins": []}
+        if ps.switch is None:
+            low = (f"the top of his body gets down to {ps.lowest / tl.height:.1%} of the height"
+                   if ps.lowest is not None else "nobody found under it")
+            print(f"  ! he never passes fully under it ({low}; its letters end at {ps.box[3] / tl.height:.1%}): "
+                  "the title stays in front of him")
+            t.behind = False
+            out.append(rep)
+            continue
+        n = sum(b - a for _, (a, b) in ps.clips)
+        print(f"  under it at {fmt_hms(ps.switch / float(fps))}: in front of it from there to the title's end "
+              f"({n} frames to cut out: ~{max(1, round(n * 6 / 60))} min on the CPU the first time, then cached)")
+        if not (args.yes or _confirm("Make his cut-out now?")):
+            print("  cut-out NOT made (confirm interactively, or pass --yes): the title stays in front of him")
+            t.behind = False
+            rep["switch"] = None
+            out.append(rep)
+            continue
+        top = max([int(x[1:]) for x in tl.tracks if x[0] == "V"] + [int(x.track[1:]) for x in tl.titles])
+        track = f"V{top + 1}"
+        for c, on in ps.clips:
+            m = original.get(c.media.path)
+            if m is None:
+                print(f"  ! {c.name}: its original is not a source of the plan; no cut-out on it")
+                continue
+
+            plate = plates.setdefault(m.path, bh.Plate(m, c.src_in, c.src_in + c.duration))
+
+            started = time.time()
+            mov = bh.render_twin(m, c, on, ps.box, (tl.width, tl.height), plate, use_cache=use_cache)
+            dst = project.check_writable(base.with_name(f"{base.name}_delante_{len(rep['twins']) + 1}.mov"))
+            if dst.exists():
+                raise project.UnsafeWriteError(f"refusing to overwrite existing output: {dst}")
+            try:
+                os.link(mov, dst)  # same drive: a second name for the cached file (outputs are never changed)
+            except OSError:
+                shutil.copyfile(mov, dst)
+            media = probe(dst, use_cache=False)
+            tl.clips.append(bh.twin_clip(c, media, track))
+            rep["twins"].append({"clip": c.name, "file": dst.name, "track": track,
+                                 "from": c.rec_in + on[0], "to": c.rec_in + on[1]})
+            print(f"  cut-out of {c.name} on {track}: {fmt_hms((c.rec_in + on[0]) / float(fps))}-"
+                  f"{fmt_hms((c.rec_in + on[1]) / float(fps))} ({dst.name}, {_size(media.size)}, "
+                  f"{time.time() - started:.0f}s)")
+        out.append(rep)
+    return out
+
+
+def _dropin_files(tl: Timeline, base: Path) -> dict | None:
+    """Copy the drop-in's files (cutout, shadow, plate still) from cache/dropin/ next to this timeline version
+    (`<edit>_dropin_<what>.<ext>`) and point the clips at the copies. Returns the report section."""
+    from vedit import dropin as di
+    clips = {c.name: c for c in tl.clips if c.name in di.NAMES}
+    if not clips:
+        return None
+    files = {}
+    for name, what in ((di.CUTOUT, "cutout"), (di.SHADOW, "shadow"), (di.PLATE, "plate")):
+        c = clips.get(name)
+        if c is None or (name == di.PLATE and c.media.kind != "image"):
+            continue
+        src = Path(c.media.path)
+        dst = project.check_writable(base.with_name(f"{base.name}_dropin_{what}{src.suffix}"))
+        if dst.exists():
+            raise project.UnsafeWriteError(f"refusing to overwrite existing output: {dst}")
+        shutil.copyfile(src, dst)
+        c.media = probe(dst, use_cache=False)
+        files[what] = dst.name
+    land, cut_ = clips[di.LANDING], clips[di.CUTOUT]
+    plate = clips[di.PLATE]
+    fps = tl.fps
+    return {"source": land.media.path, "contact_frame": land.src_in,
+            "plate": files.get("plate") or {"source": plate.media.path, "frame": plate.src_in},
+            "lead_frames": clips[di.SHADOW].rec_in - plate.rec_in, "fall_frames": clips[di.SHADOW].duration,
+            "landing_frames": land.duration, "start_y_px": cut_.position_keys[0][1][1], "files": files,
+            "seconds": round((land.rec_out - plate.rec_in) / float(fps), 2)}
 
 
 def _timer_runs(cut: Cut) -> dict | None:
@@ -947,6 +1050,12 @@ def _arrange(cut: Cut, args: argparse.Namespace, words_by_source: dict[str, list
         beats = mu.beat_frames(m.grid, start_s, fps, bars=m.params.sync == "bar")
         extend = mu.extend_limits(tl, words_by_source, m.params.speech_margin)
         trim = mu.trim_limits(tl, words, m.params, cut.params.padding)
+        from vedit import dropin as di
+        for i, c in enumerate(tl.track("V1")):
+            if c.name == di.PLATE:  # the cut where he lands matches the cutout above: it never moves
+                extend[i] = trim[i] = 0
+            elif c.name == di.LANDING:  # the landing: a beat may lengthen it, not cut it short
+                trim[i] = min(trim[i], 2)
         before = tl.duration
         moves = mu.sync_cuts(tl, beats, extend, trim, m.params)
         hits = sum(mv.on_beat for mv in moves)
@@ -1146,18 +1255,22 @@ def _add_ending(cut: Cut, args: argparse.Namespace, words: list | None = None) -
         if end - start < 1:
             print(f"  ! title {t['text']!r}: no room after beat sync, left out")
             continue
-        placed.append((start, end, t["text"], t.get("sub"), t.get("sub_offset", 0)))
+        placed.append((start, end, t["text"], t.get("sub"), t.get("sub_offset", 0), t.get("y"), t.get("behind", False)))
     placed.sort(key=lambda x: x[:3])
-    for i, (start, end, text, sub, sub_offset) in enumerate(placed):
+    for i, (start, end, text, sub, sub_offset, y, behind) in enumerate(placed):
         nxt = next((x[0] for x in placed[i + 1:] if x[0] > start), None)
         if nxt is not None and end > nxt:  # titles share one track: one ends where the next starts
             print(f"  title {text!r} shortened by {fmt_hms((end - nxt) / float(fps))} to end where the next title starts")
             end = nxt
         shown, size = _title_layout(text, tl.width, tl.height, cut.job.format)
-        title = Title(shown, f"V{top + 1}", start, end - start, name=text, size=size)
+        title = Title(shown, f"V{top + 1}", start, end - start, name=text, size=size,
+                      y=round(y - 0.5, 4) if y is not None else 0.0, behind=bool(behind))
         tl.titles.append(title)
-        out["titles"].append({"text": text, "track": title.track, "rec_in": start, "rec_out": end})
-        print(f"title on {title.track}: \"{text}\" {fmt_hms(start / float(fps))}-{fmt_hms(end / float(fps))}")
+        out["titles"].append({"text": text, "track": title.track, "rec_in": start, "rec_out": end,
+                              **({"y": y} if y is not None else {}), **({"behind": True} if behind else {})})
+        print(f"title on {title.track}: \"{text}\" {fmt_hms(start / float(fps))}-{fmt_hms(end / float(fps))}"
+              + (f", at {y:.0%} of the height" if y is not None else "")
+              + (", he passes under it (cut-out of him above it from then on)" if behind else ""))
         if sub:
             s_in = start + sub_offset
             if end - s_in < 1:
@@ -1290,6 +1403,7 @@ def cmd_digest(args: argparse.Namespace) -> int:
     elif cut.job.workout.sets:
         sets = _find_sets(cut, words, args)
         workout = cut.job.workout.model_dump(exclude={"sets", "min_set"})
+    jumps = _find_jumps(cut, words, args) if cut.job.workout.sets and cut.job.workout.drop_in else None
     outro = None
     if outros := cut.rj.assets.get("outro"):
         om = probe(outros[0], use_cache=not args.no_cache)
@@ -1298,7 +1412,7 @@ def cmd_digest(args: argparse.Namespace) -> int:
     d = dg.build(cut.rj.name, job_file, cut.job, cut.fps, cut.size, cut.infos, keeps, words,
                  asdict(cut.params), cut.params.min_clip, assets, music, language=tparams.language,
                  rules=dg.SegmentRules.from_job(cut.job),
-                 sets=sets, workout=workout, timelapse=timelapse, activity=activity, outro=outro)
+                 sets=sets, workout=workout, timelapse=timelapse, activity=activity, outro=outro, jumps=jumps)
     text = dg.to_text(d)
     kinds = {k: sum(s.kind == k for s in d.segments) for k in ("speech", "nonspeech", "untranscribed", "set", "work")}
     retakes = sum(1 for s in d.segments if s.retake_of)
@@ -1359,6 +1473,31 @@ def _find_sets(cut: Cut, words: list, args: argparse.Namespace) -> list[list]:
     return out
 
 
+def _find_jumps(cut: Cut, words: list, args: argparse.Namespace) -> list[dict]:
+    """Drop-in jumps (vedit.dropin) in the stretch of every source before he first speaks."""
+    from vedit import dropin as di
+    rules = dg.SegmentRules()
+    found: list = []
+    print("\ndrop-in: looking for a jump before the first words of each clip (and the empty room)")
+    for si, (m, ws) in enumerate(zip(cut.infos, words)):
+        rate = m.frame_rate or cut.fps
+        sentences = dg.sentences(ws, rules) if ws else []
+        first = int(sentences[0][0].start * rate) - round(rules.edge * rate) if sentences else (m.frames or 0)
+        end = min(first, round(di.SEARCH * rate), m.frames or 0)
+        if end < round(1.5 * rate):
+            continue
+        try:
+            found += di.find_jumps(m, (0, end), si, use_cache=not args.no_cache)
+        except RuntimeError as e:  # a model that cannot load, a decode error: the digest goes on without it
+            print(f"  ! {m.name}: drop-in search failed ({e})")
+    di.number(found)
+    if not found:
+        print("  no jump found")
+    for j in found:
+        print(f"  {j.id}: {cut.infos[j.source].name} @{fmt_hms(j.contact / float(cut.infos[j.source].frame_rate or cut.fps))}")
+    return [di.jump_to_dict(j) for j in found]
+
+
 def _plan_and_digest(path: Path) -> tuple[pl.Plan, dg.Digest]:
     p = pl.load_plan(path)
     return p, dg.load(pl.plan_name(path), p.digest)
@@ -1371,6 +1510,15 @@ def _review(path: Path, p: pl.Plan, d: dg.Digest, r: pl.Check) -> None:
     print(f"\nplan {path.name} (digest {p.digest})" + (f": {p.title}" if p.title else ""))
     print(f"story: {p.story}")
     flagged = {x.id: x.note for x in p.low_confidence}
+    if p.drop_in and r.drop_in_frames:
+        lead, fall, landing = r.drop_in_frames
+        j = d.jump(p.drop_in.jump)
+        src = d.sources[j.source]
+        plate = j.plate(p.drop_in.plate)
+        how = "its shot" if plate.matches else f"a still, light x{max(plate.gain, key=lambda g: abs(g - 1)):.2f}"
+        print(f"\ndrop-in {j.id}: {sec(lead):.1f}s empty room ({plate.id}, {how}) + {sec(fall):.2f}s fall "
+              f"(gravity) + {sec(landing):.2f}s landing from {src.name} @{fmt_hms(j.contact / float(parse_fps(src.fps)))}"
+              f" = {sec(lead + fall + landing):.1f}s first: {p.drop_in.reason}")
     print(f"\n {'#':>2}  {'time':>7}  {'dur':>5}  id    {'role':<9} {'zoom':<8} text")
     for i, pc in enumerate(r.placed, 1):
         seg = d.segment(pc.id)
@@ -1424,7 +1572,11 @@ def _review(path: Path, p: pl.Plan, d: dg.Digest, r: pl.Check) -> None:
             if t.part:
                 when = f"on its {t.part} part" + (f" +{t.offset:g}s" if t.offset else "")
                 long = f"{t.duration:g}s" if t.duration else f"to the end of the {t.part} part"
-            print(f"  \"{t.text}\" ({t.size}) over {t.over} {when}, {long}: {t.reason}")
+            if t.until:
+                long = f"until the end of {t.until}" + (" + hold" if p.hold_end and p.segments[-1].id == t.until else "")
+            extra = (f", at {t.y:.0%} of the height" if t.y is not None else "") + (
+                ", he passes under it and stands in front (cut-out above it)" if t.behind else "")
+            print(f"  \"{t.text}\" ({t.size}) over {t.over} {when}, {long}{extra}: {t.reason}")
             if t.sub:
                 print(f"     + under it \"{t.sub}\" from +{t.sub_offset:g}s to the title's end")
     if p.hold_end:
@@ -1582,9 +1734,13 @@ def _plan_cut(args: argparse.Namespace, p: pl.Plan, d: dg.Digest) -> tuple[Cut, 
         if outro.hash != d.outro["hash"]:
             raise ValueError(f"outro {outro.name} changed since the digest was made")
     voice = _voice_gains(p, d, infos, job)
+    drop = None
+    if p.drop_in:
+        from vedit import dropin as di
+        drop = di.prepare(d, p.drop_in, infos, linked, use_cache=not args.no_cache)
     tl, placed = pl.build_timeline(p, d, linked, assets, punch=zp.punch,
                                    push_to=zp.push_to if zp.push_to > 1 else 1.06, voice_db=voice,
-                                   outro=outro, outro_db=job.outro.volume_db)
+                                   outro=outro, outro_db=job.outro.volume_db, drop_in=drop)
     params = sil.SilenceParams(**d.silence)
     report_sources = [{"path": m.path, "hash": m.hash, "fps": m.fps, "frames": m.frames, "linked": k.path}
                       for m, k in zip(infos, linked)]
@@ -1599,12 +1755,15 @@ def _plan_cut(args: argparse.Namespace, p: pl.Plan, d: dg.Digest) -> tuple[Cut, 
                 in_clip, seg_len = 0, clip.duration
             else:
                 clip = next(c for c in tl.track("V1") if c.rec_in <= x.rec_in < c.rec_out)
-                in_clip, seg_len = x.rec_in - clip.rec_in, x.rec_out - x.rec_in
+                end = pre[t.until].rec_out if t.until else x.rec_out  # until: to the end of that later segment
+                in_clip, seg_len = x.rec_in - clip.rec_in, end - x.rec_in
+            last = (t.until or t.over) == p.segments[-1].id and not d.outro
             titles.append({"text": t.text, "clip": clip.name, "in_clip": in_clip,
                            "seg_len": seg_len, "offset": round(t.offset * d.frame_rate),
                            "duration": round(t.duration * d.frame_rate) if t.duration else None,
-                           "last": p.segments[-1].id == t.over and not d.outro, "on_word": t.on_word,
+                           "last": last, "on_word": t.on_word,
                            "sub": t.sub, "sub_offset": round(t.sub_offset * d.frame_rate),
+                           "y": t.y, "behind": bool(t.behind),
                            })
         ending = {"hold": round(p.hold_end * d.frame_rate), "hold_mode": p.hold, "titles": titles}
     changes = [next(x.rec_in for x in placed if x.id == sid and x.show != pl.TEASER)
@@ -1696,6 +1855,7 @@ def cmd_build(args: argparse.Namespace) -> int:
                       "titles": [t.model_dump() for t in p.titles], "hold_end": p.hold_end,
                       "music_changes": p.music_changes,
                       "timer": p.timer.model_dump() if p.timer else None,
+                      "drop_in": p.drop_in.model_dump() if p.drop_in else None,
                       "low_confidence": [x.model_dump() for x in p.low_confidence]}}
     return _write_timeline(cut, args, words, dropped, arranged, "edit", extra)
 
@@ -1762,6 +1922,85 @@ def _preview(js: Path, yes: bool, long_side: int = pv.LONG_SIDE, dry_run: bool =
 
 def cmd_preview(args: argparse.Namespace) -> int:
     return _preview(Path(args.timeline), args.yes, args.long_side, args.dry_run)
+
+
+def cmd_dropin(args: argparse.Namespace) -> int:
+    """A short low-res demo of each drop-in jump of a digest (or of a plan's digest): the user picks one."""
+    from vedit import dropin as di
+    path = Path(args.file)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    d = dg.load(pl.plan_name(path), data["digest"]) if "story" in data else dg.Digest.from_dict(data)
+    then = args.then
+    if not then and "story" in data:  # a plan: the demo cuts to its first line, as the build will
+        then = next((x["id"] for x in data["segments"] if getattr(d.segment(x["id"]), "kind", "") == "speech"), None)
+    picked = data.get("drop_in") if "story" in data else None
+    if then and (d.segment(then) is None or not d.segment(then).clips):
+        raise ValueError(f"--then {then}: not a segment of digest {d.hash}")
+    if not d.jumps:
+        print(f"digest {d.hash} has no drop-in jump (none found before he first speaks; job workout.drop_in)")
+        return 1
+    want = [x.strip() for x in args.jump.split(",")] if args.jump else [j["id"] for j in d.jumps]
+    infos, linked = [], []
+    for s_ in d.sources:
+        m = probe(Path(s_.path), use_cache=not args.no_cache)
+        if m.hash != s_.hash:
+            raise ValueError(f"{s_.name} changed since the digest was made: run 'vedit digest' again")
+        infos.append(m)
+    out_dir = project.project_dir("output") / d.name
+    fps = d.frame_rate
+    for jid in want:
+        j = d.jump(jid)
+        if j is None:
+            raise ValueError(f"{jid} is not a jump of digest {d.hash} ({', '.join(x['id'] for x in d.jumps)})")
+        pid, seconds, mine = _demo_choice(picked, jid, args.plate, args.seconds)
+        plate = j.plate(pid)
+        m = infos[j.source]
+        rate = m.frame_rate or fps
+        nxt = d.segment(then) if then else min(
+            (x for x in d.segments if x.source == j.source and x.kind == "speech" and x.clips
+             and x.clips[0][0] >= j.settle), key=lambda x: x.clips[0][0], default=None)
+        after = f"then {nxt.id} \"{nxt.text[:40]}...\"" if nxt else "then 1 s more of the clip"
+        out, _ = project.next_version(out_dir, f"{d.name}_entrada_{jid}", ".mp4")
+        print(f"\n{jid}{' (in the plan)' if mine else ''}: contact {fmt_hms(j.contact / float(rate))} in {m.name}, "
+              f"plate {plate.id}, fall {seconds:g}s, {after} -> {out.name}")
+        if args.dry_run:
+            continue
+        if not (args.yes or _confirm(f"Render the demo of {jid} (light: a few seconds, plus the cutout once)?")):
+            print("  not rendered (confirm, or pass --yes)")
+            continue
+        pdi = pl.PlanDropIn(jump=jid, reason="demo", seconds=seconds, plate=plate.id)
+        drop = di.prepare(d, pdi, infos, infos, use_cache=not args.no_cache)
+        tl = Timeline(f"{d.name}_entrada_{jid}", fps, d.size[0], d.size[1])
+        rec = di.place(tl, drop)
+        if nxt:  # the cut to "Hoy es el día..." as the build makes it
+            nm = infos[nxt.source]
+            a = nxt.clips[0][0]
+            n = min(round(2.5 * fps), round(Fraction(nxt.clips[0][1] - a) * fps / (nm.frame_rate or fps)))
+            tl.clips.append(Clip(nm, "V1", rec, n, src_in=a, name=nxt.id))
+        else:
+            land = next(c for c in tl.clips if c.name == di.LANDING)
+            land.duration += round(fps)
+        project.check_writable(out).parent.mkdir(parents=True, exist_ok=True)
+        pv.render(tl, out, long_side=args.long_side, on_progress=lambda stage, x: print(
+            f"\r  rendering {stage:7s} {x * 100:5.1f}%", end="", flush=True))
+        print(f"\r  wrote {out}" + " " * 20)
+    if not args.dry_run and picked:
+        print(f"\nthe plan uses {picked['jump']}; another one (or none): a revision "
+              "{\"op\": \"set\", \"field\": \"drop_in\", \"value\": {...} | null} (docs/plan_schema.md)")
+    elif not args.dry_run:
+        print("\npick one for the plan: \"drop_in\": {\"jump\": \"J1\", \"reason\": \"...\"} (docs/plan_schema.md)")
+    return 0
+
+
+def _demo_choice(picked: dict | None, jid: str, plate: str | None, seconds: float | None
+                 ) -> tuple[str | None, float, bool]:
+    """(plate, fall seconds, is the plan's jump) for the demo of `jid`: the options given, else the
+    plan's own plate and fall for the jump it uses, else the jump's best plate and the default fall."""
+    mine = bool(picked) and picked.get("jump") == jid
+    own = picked if mine else {}
+    return (plate or own.get("plate"),
+            seconds if seconds is not None else own.get("seconds") or pl.PlanDropIn.model_fields["seconds"].default,
+            mine)
 
 
 def cmd_storyboard(args: argparse.Namespace) -> int:
@@ -1933,6 +2172,23 @@ def cmd_deliver(args: argparse.Namespace) -> int:
         plan.append(("caption layer", files["captions"], dl.free_path(edit_dir, f"{name}_subtitulos.mov")))
     if has_timer:
         plan.append(("timer layer", files["timer"], dl.free_path(edit_dir, f"{name}_timer.mov")))
+    from vedit import dropin as di
+    moved = {"caption layer": files["captions"], "timer layer": files["timer"]}  # media the FCPXML is repointed for
+    for clip_name, what, label in ((di.CUTOUT, "drop-in cutout", "entrada_recorte"),
+                                   (di.SHADOW, "drop-in shadow", "entrada_sombra"),
+                                   (di.PLATE, "drop-in plate", "entrada_fondo")):
+        c = next((c for c in tl.clips if c.name == clip_name), None)
+        if c is None or (clip_name == di.PLATE and c.media.kind != "image"):
+            continue  # the plate as a shot of the footage: the original, like the other clips
+        src = Path(c.media.path)
+        plan.append((what, src, dl.free_path(edit_dir, f"{name}_{label}{src.suffix}")))
+        moved[what] = src
+    from vedit import behind as bh
+    for k, c in enumerate((c for c in tl.clips if c.name.startswith(bh.PREFIX + " ")), 1):
+        src = Path(c.media.path)  # his cut-out in front of a title
+        what = f"cut-out {k}"
+        plan.append((what, src, dl.free_path(edit_dir, f"{name}_delante_{k}{src.suffix}")))
+        moved[what] = src
     if files["report"].exists():
         plan.append(("report", files["report"], dl.free_path(edit_dir, f"{name}_reporte.md")))
     if credits:
@@ -1975,12 +2231,11 @@ def cmd_deliver(args: argparse.Namespace) -> int:
         if src is None:
             continue
         dst = project.check_delivery(dst)
-        if what == "timeline" and (has_layer or has_timer):
+        repoint = [(w, d) for w, _, d in plan if w in moved]
+        if what == "timeline" and repoint:
             text = src.read_text(encoding="utf-8")
-            for w, key in (("caption layer", "captions"), ("timer layer", "timer")):
-                layer_dst = next((d for x, _, d in plan if x == w), None)
-                if layer_dst is not None:  # the rendered layer pointed at its copy next to the FCPXML
-                    text = dl.fcpxml_with_layer(text, files[key], layer_dst)
+            for w, layer_dst in repoint:  # a rendered layer / drop-in file pointed at its copy next to the FCPXML
+                text = dl.fcpxml_with_layer(text, moved[w], layer_dst)
             with open(dst, "x", encoding="utf-8", newline="") as fh:
                 fh.write(text)
         else:
@@ -2203,6 +2458,20 @@ def build_parser() -> argparse.ArgumentParser:
     tn.add_argument("--kind", choices=["youtube", "cover", "both"],
                     help="youtube 1280x720 / cover 1080x1920 (default: by the timeline's orientation)")
     tn.set_defaults(func=cmd_thumbnail)
+
+    dz = sub.add_parser("dropin", help="a short demo of each drop-in jump of a digest (workout intros), to pick one")
+    dz.add_argument("file", help="edit_plans/<name>/<name>_digest_<hash>.json (or a plan of it)")
+    dz.add_argument("--jump", help="only these jumps, e.g. J2 or J1,J3 (default: all)")
+    dz.add_argument("--plate", help="the empty-room shot to use, e.g. P2 (default: the plan's for its jump, "
+                    "else each jump's best)")
+    dz.add_argument("--seconds", type=float, help="the fall, 0.25-0.5 s (default: the plan's, else 0.4)")
+    dz.add_argument("--then", help="the line the demo cuts to, e.g. S006 (default: a plan's first line, "
+                                   "else the next line after the jump)")
+    dz.add_argument("--long-side", type=int, default=pv.LONG_SIDE, help="demo size (long side px)")
+    dz.add_argument("--no-cache", action="store_true", help="cut him out again (ignore cache/dropin/)")
+    dz.add_argument("--yes", action="store_true", help="render without asking (a light render)")
+    dz.add_argument("--dry-run", action="store_true", help="say what would be rendered, write nothing")
+    dz.set_defaults(func=cmd_dropin)
 
     y = sub.add_parser("storyboard", help="a plan as a picture: one frame per segment (review before building)")
     y.add_argument("plan", help="edit_plans/<name>/<name>_plan_vNNN.json")

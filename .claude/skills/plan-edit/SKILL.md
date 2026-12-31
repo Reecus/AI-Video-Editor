@@ -14,7 +14,8 @@ Schema and rules: [docs/plan_schema.md](../../../docs/plan_schema.md). Read it f
    Transcribes if needed (cached) and writes `edit_plans/<name>/<name>_digest_<hash>.md`.
    It prints the path for the plan (`<name>_plan_vNNN.json`).
 2. Workout jobs (`workout.sets: true`): read [docs/workout_template.md](../../../docs/workout_template.md)
-   first and follow it (shape, titles, Day-1 b-roll, `music_changes`, asides as `low_confidence`).
+   first and follow it (shape, titles, Day-1 b-roll, `music_changes`, asides as `low_confidence`, and the
+   `drop_in` entrance when the digest lists `## Drop-in jumps`: skill `daily-workout`, phase 1 step 4).
    Read **only the digest .md**. Never read the digest .json, transcripts,
    ffprobe output or media: the .md has everything the plan needs.
 3. Write the plan JSON to the printed path (a new file, never overwrite).

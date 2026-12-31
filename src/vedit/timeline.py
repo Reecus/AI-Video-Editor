@@ -36,6 +36,9 @@ class Clip:
     # Zoom scales multiply with frame_scale in the exporter.
     frame_scale: float | None = None
     position: tuple[float, float] = (0.0, 0.0)
+    # Keyframed offset (timeline frame offset in clip, (x, y) timeline pixels, +y up), in place of `position`:
+    # the drop-in's cutout falling into the frame (vedit.dropin), one key per frame.
+    position_keys: list[tuple[int, tuple[float, float]]] = field(default_factory=list)
     video_only: bool = False  # picture only (a background copy of the clip above): sound off
     # FCPXML <filter-video> effects: (effect uid, name, [(param name, value)]). Experimental:
     # which effects free Resolve maps on import is being tested (resolve_notes §17).
@@ -75,6 +78,8 @@ class Title:
     color: str = "1 1 1 1"  # RGBA 0-1
     shadow: bool = True
     y: float = 0.0  # the text's centre below the frame centre, as a share of the frame height (0 = centred)
+    # he passes under it and stands in front of it: a cut-out of him plays above it (vedit.behind)
+    behind: bool = False
 
     @property
     def rec_out(self) -> int:
@@ -153,6 +158,8 @@ def clip_to_dict(c: Clip) -> dict:
         d["frame_scale"] = c.frame_scale
     if c.position != (0.0, 0.0):
         d["position"] = list(c.position)
+    if c.position_keys:
+        d["position_keys"] = [[k, list(xy)] for k, xy in c.position_keys]
     if c.volume_db is not None:
         d["volume_db"] = c.volume_db
     if c.volume_keys:
@@ -182,6 +189,7 @@ def timeline_from_dict(d: dict, media: dict[str, MediaInfo]) -> Timeline:
             scale=c.get("scale"), scale_keys=[tuple(k) for k in c.get("scale_keys", [])],
             volume_db=c.get("volume_db"), volume_keys=[tuple(k) for k in c.get("volume_keys", [])],
             role=c.get("role"), frame_scale=c.get("frame_scale"), position=tuple(c.get("position", (0.0, 0.0))),
+            position_keys=[(k, tuple(xy)) for k, xy in c.get("position_keys", [])],
             video_only=c.get("video_only", False), speed=c.get("speed", 1.0)))
     tl.markers = [tuple(m) for m in d.get("markers", [])]
     tl.titles = [Title(**t) for t in d.get("titles", [])]
